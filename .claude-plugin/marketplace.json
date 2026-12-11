@@ -30,6 +30,12 @@
       "category": "委譲とルーティング"
     },
     {
+      "name": "gemini-decision",
+      "source": "./plugins/gemini-decision",
+      "description": "SubAgent の model と effort の判断を、Gemini API の決定モデルに無料枠の範囲で任せる。1 日と 1 分あたりのリクエスト数を数え、上限に近づくと呼び出しを止める",
+      "category": "委譲とルーティング"
+    },
+    {
       "name": "stack-pr",
       "source": "./plugins/stack-pr",
       "description": "変更範囲の大きい Issue の実装を、gh stack の Stack PR に分割して自律的に進めさせる",

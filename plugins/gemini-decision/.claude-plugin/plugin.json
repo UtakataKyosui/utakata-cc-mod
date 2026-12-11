@@ -1,0 +1,56 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "gemini-decision",
+  "version": "0.1.0",
+  "description": "SubAgent の model と effort の判断を、Google の Gemini API の決定モデルに無料枠の範囲で任せる。1 日と 1 分あたりのリクエスト数を数え、上限に近づくと呼び出しを止める",
+  "author": { "name": "UtakataKyosui" },
+  "repository": "https://github.com/UtakataKyosui/utakata-cc-mod",
+  "license": "MIT",
+  "userConfig": {
+    "apiKey": {
+      "type": "string",
+      "title": "Gemini API キー",
+      "description": "Google AI Studio で作った Gemini API キー。課金を有効にしていないプロジェクトのキーを使う。空のあいだは何もしない",
+      "default": "",
+      "sensitive": true
+    },
+    "models": {
+      "type": "string",
+      "title": "決定モデルの優先順 (カンマ区切り)",
+      "description": "先頭から試し、失敗したモデルは次へ回す。無料枠のあるモデルを選ぶ。廃止されたモデルは 404 で失敗して自動で飛ばされるので、カタログに合わせて差し替える",
+      "default": "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
+    },
+    "dailyRequestBudget": {
+      "type": "number",
+      "title": "1 日に送るリクエスト数の上限 (太平洋時間の日)",
+      "description": "無料枠の 1 日あたりの上限 (RPD) はモデルとプロジェクトごとに違う。AI Studio の Rate limit ページで確認した値より低く設定する。既定は保守的な 100",
+      "default": 100,
+      "min": 1,
+      "max": 10000
+    },
+    "requestsPerMinute": {
+      "type": "number",
+      "title": "1 分に送るリクエスト数の上限",
+      "description": "無料枠の 1 分あたりの上限 (RPM) より低く設定する。超える見込みの起動は通信せず、元の指定のまま起動する",
+      "default": 5,
+      "min": 1,
+      "max": 60
+    },
+    "timeoutSeconds": {
+      "type": "number",
+      "title": "1 モデルあたりのタイムアウト (秒)",
+      "description": "この時間内に答えなければ失敗として次のモデルへ回す",
+      "default": 15,
+      "min": 3,
+      "max": 60
+    },
+    "skipCalls": {
+      "type": "number",
+      "title": "失敗したモデルを飛ばす SubAgent 数",
+      "description": "失敗したモデルは、この回数の SubAgent 起動のあいだ試さない",
+      "default": 5,
+      "min": 0,
+      "max": 50
+    }
+  }
+}
