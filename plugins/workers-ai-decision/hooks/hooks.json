@@ -1,0 +1,4 @@
+{
+  "description": "SubAgent の model と effort を Cloudflare Workers AI の決定モデルで振り分ける",
+  "modules": ["./register.ts"]
+}

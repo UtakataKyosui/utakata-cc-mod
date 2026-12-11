@@ -24,6 +24,12 @@
       "category": "委譲とルーティング"
     },
     {
+      "name": "workers-ai-decision",
+      "source": "./plugins/workers-ai-decision",
+      "description": "SubAgent の model と effort の判断を、Cloudflare Workers AI の決定モデルに無料枠 (10,000 Neurons/日) の範囲で任せる。上限に近づくと呼び出しを止める",
+      "category": "委譲とルーティング"
+    },
+    {
       "name": "stack-pr",
       "source": "./plugins/stack-pr",
       "description": "変更範囲の大きい Issue の実装を、gh stack の Stack PR に分割して自律的に進めさせる",

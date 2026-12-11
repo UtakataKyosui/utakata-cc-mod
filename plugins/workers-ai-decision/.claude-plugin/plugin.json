@@ -1,0 +1,54 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "workers-ai-decision",
+  "version": "0.1.0",
+  "description": "SubAgent の model と effort の判断を、Cloudflare Workers AI の決定モデルに無料枠 (10,000 Neurons/日) の範囲で任せる。上限に近づくと呼び出しを止め、元の指定のまま起動する",
+  "author": { "name": "UtakataKyosui" },
+  "repository": "https://github.com/UtakataKyosui/utakata-cc-mod",
+  "license": "MIT",
+  "userConfig": {
+    "accountId": {
+      "type": "string",
+      "title": "Cloudflare アカウント ID",
+      "description": "Workers AI を呼ぶアカウントの ID。空のあいだは何もしない",
+      "default": ""
+    },
+    "apiToken": {
+      "type": "string",
+      "title": "Cloudflare API トークン",
+      "description": "Workers AI の権限 (Workers AI: Read と Edit) を持つ API トークン。空のあいだは何もしない",
+      "default": "",
+      "sensitive": true
+    },
+    "models": {
+      "type": "string",
+      "title": "決定モデルの優先順 (カンマ区切り)",
+      "description": "先頭から試し、失敗したモデルは次へ回す。廃止されたモデルは 410 で失敗して自動で飛ばされるので、カタログに合わせて差し替える",
+      "default": "@cf/meta/llama-3.1-8b-instruct-fp8-fast,@cf/meta/llama-4-scout-17b-16e-instruct"
+    },
+    "dailyNeuronBudget": {
+      "type": "number",
+      "title": "1 日に使う Neurons の上限 (UTC 日)",
+      "description": "無料枠は 10,000 Neurons/日。見積りがこの値を超える呼び出しは通信せず、元の指定のまま起動する。無料枠いっぱいまで使わないよう、既定は 8,000",
+      "default": 8000,
+      "min": 100,
+      "max": 10000
+    },
+    "timeoutSeconds": {
+      "type": "number",
+      "title": "1 モデルあたりのタイムアウト (秒)",
+      "description": "この時間内に答えなければ失敗として次のモデルへ回す",
+      "default": 15,
+      "min": 3,
+      "max": 60
+    },
+    "skipCalls": {
+      "type": "number",
+      "title": "失敗したモデルを飛ばす SubAgent 数",
+      "description": "失敗したモデルは、この回数の SubAgent 起動のあいだ試さない",
+      "default": 5,
+      "min": 0,
+      "max": 50
+    }
+  }
+}
