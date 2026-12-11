@@ -39,7 +39,9 @@ test('1 日と 1 分の上限、使い切りの日は通さない', () => {
   expect(gate(u(10), 0, 0, cfg)).toEqual({ ok: false, reason: 'daily' })
   expect(gate(u(9), 1, 0, cfg)).toEqual({ ok: false, reason: 'daily' }) // 通信中の分を足す
   expect(gate(u(0), 0, 3, cfg)).toEqual({ ok: false, reason: 'minute' })
-  expect(gate(u(0), 2, 1, cfg)).toEqual({ ok: false, reason: 'minute' })
+  // 通信中の分は送った時刻にすでに入っているので、1 分の上限には足さない
+  expect(gate(u(0), 2, 1, cfg)).toEqual({ ok: true })
+  expect(gate(u(0), 2, 3, cfg)).toEqual({ ok: false, reason: 'minute' })
   expect(gate(u(0, true), 0, 0, cfg)).toEqual({ ok: false, reason: 'exhausted' })
   expect(withinMinute([0, 30_000, 59_999, 60_000], 60_000)).toEqual([30_000, 59_999, 60_000])
 })

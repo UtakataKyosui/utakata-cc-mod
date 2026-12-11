@@ -60,53 +60,57 @@ export const register: Register = (on, options) => {
         break
       }
 
+      // 予約は、使用量の書き込みが終わるまで手放さない。手放すのが早いと、書き込み前に始まった SubAgent が上限を超える
       inflight += estimate
-      let status = 0
-      let text = ''
       try {
-        const res = await $.http.fetch(endpoint(cfg.accountId, model), {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.apiToken}` },
-          body: buildBody(prompt),
-          timeoutMs: cfg.timeoutMs,
-        })
-        status = res.status
-        text = res.text
-      } catch {
-        // 接続失敗・タイムアウト・trust-boundary による拒否。通信できなかった分は数えない
+        let status = 0
+        let text = ''
+        try {
+          const res = await $.http.fetch(endpoint(cfg.accountId, model), {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.apiToken}` },
+            body: buildBody(prompt),
+            timeoutMs: cfg.timeoutMs,
+          })
+          status = res.status
+          text = res.text
+        } catch {
+          // タイムアウトなど、応答を受け取れなかった場合。Cloudflare 側で処理されて消費した可能性があるので、数えない扱いにはしない
+        }
+
+        if (status === 0) {
+          await update($, u => ({ ...u, neurons: u.neurons + estimate }))
+          log($, `fail model=${model} reason=unreachable in=${chars}`)
+          cooldown.set(model, cfg.skipCalls)
+          continue
+        }
+
+        const parsed = parseResponse(status, text)
+        if (parsed.ok) {
+          const cost = parsed.usage === undefined ? estimate : neurons(model, parsed.usage.input, parsed.usage.output)
+          const after = await update($, u => ({ ...u, neurons: u.neurons + cost, calls: u.calls + 1 }))
+          log($, `ok model=${model} neurons=${cost.toFixed(2)} total=${after.neurons.toFixed(1)} in=${chars}`)
+          decision = parsed.decision
+          used = model
+          break
+        }
+
+        log($, `fail model=${model} reason=${parsed.failure} status=${status} in=${chars}`)
+        if (parsed.failure === 'exhausted') {
+          await update($, u => ({ ...u, exhausted: true }))
+          break
+        }
+        if (parsed.failure === 'auth') {
+          authFailed = true
+          $.ui.toast(`${NAME}: Cloudflare の認証に失敗した。accountId と apiToken を確認する`)
+          break
+        }
+        // 形の違う応答でも Neurons は消費されているので、見積り分を数える
+        if (parsed.failure === 'invalid') await update($, u => ({ ...u, neurons: u.neurons + estimate }))
+        cooldown.set(model, cfg.skipCalls)
       } finally {
         inflight -= estimate
       }
-
-      if (status === 0) {
-        log($, `fail model=${model} reason=unreachable in=${chars}`)
-        cooldown.set(model, cfg.skipCalls)
-        continue
-      }
-
-      const parsed = parseResponse(status, text)
-      if (parsed.ok) {
-        const cost = parsed.usage === undefined ? estimate : neurons(model, parsed.usage.input, parsed.usage.output)
-        const after = await update($, u => ({ ...u, neurons: u.neurons + cost, calls: u.calls + 1 }))
-        log($, `ok model=${model} neurons=${cost.toFixed(2)} total=${after.neurons.toFixed(1)} in=${chars}`)
-        decision = parsed.decision
-        used = model
-        break
-      }
-
-      log($, `fail model=${model} reason=${parsed.failure} status=${status} in=${chars}`)
-      if (parsed.failure === 'exhausted') {
-        await update($, u => ({ ...u, exhausted: true }))
-        break
-      }
-      if (parsed.failure === 'auth') {
-        authFailed = true
-        $.ui.toast(`${NAME}: Cloudflare の認証に失敗した。accountId と apiToken を確認する`)
-        break
-      }
-      // 形の違う応答でも Neurons は消費されているので、見積り分を数える
-      if (parsed.failure === 'invalid') await update($, u => ({ ...u, neurons: u.neurons + estimate }))
-      cooldown.set(model, cfg.skipCalls)
     }
 
     if (decision === undefined) return next(e)

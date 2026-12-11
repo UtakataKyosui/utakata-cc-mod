@@ -62,54 +62,55 @@ export const register: Register = (on, options) => {
         break
       }
 
+      // 予約は、使用量の書き込みが終わるまで手放さない。手放すのが早いと、書き込み前に始まった SubAgent が上限を超える
       pending += 1
       sent.push(now)
-      let status = 0
-      let text = ''
       try {
-        const res = await $.http.fetch(endpoint(model), {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.apiKey },
-          body: buildBody(prompt),
-          timeoutMs: cfg.timeoutMs,
-        })
-        status = res.status
-        text = res.text
-      } catch {
-        // 接続失敗・タイムアウト・trust-boundary による拒否
+        let status = 0
+        let text = ''
+        try {
+          const res = await $.http.fetch(endpoint(model), {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.apiKey },
+            body: buildBody(prompt),
+            timeoutMs: cfg.timeoutMs,
+          })
+          status = res.status
+          text = res.text
+        } catch {
+          // タイムアウトなど、応答を受け取れなかった場合。Google 側で処理された可能性があるので、1 リクエストとして数える
+        }
+
+        if (status === 0) {
+          await update($, u => ({ ...u, requests: u.requests + 1 }))
+          log($, `fail model=${model} reason=unreachable in=${prompt.length}`)
+          cooldown.set(model, cfg.skipCalls)
+          continue
+        }
+
+        const parsed = parseResponse(status, text)
+        // 上限の超過 (429) は Google 側で数えられないので足さない。それ以外の応答は 1 リクエストとして数える
+        const counted = status === 429 ? 0 : 1
+        if (parsed.ok) {
+          const after = await update($, u => ({ ...u, requests: u.requests + counted, calls: u.calls + 1 }))
+          log($, `ok model=${model} requests=${after.requests} in=${prompt.length}`)
+          decision = parsed.decision
+          used = model
+          break
+        }
+
+        log($, `fail model=${model} reason=${parsed.failure} status=${status} in=${prompt.length}`)
+        await update($, u => ({ ...u, requests: u.requests + counted, exhausted: u.exhausted || parsed.failure === 'exhausted' }))
+        if (parsed.failure === 'exhausted') break
+        if (parsed.failure === 'auth') {
+          authFailed = true
+          $.ui.toast(`${NAME}: Gemini API の認証に失敗した。apiKey を確認する`)
+          break
+        }
+        cooldown.set(model, cfg.skipCalls)
       } finally {
         pending -= 1
       }
-
-      if (status === 0) {
-        log($, `fail model=${model} reason=unreachable in=${prompt.length}`)
-        cooldown.set(model, cfg.skipCalls)
-        continue
-      }
-
-      const parsed = parseResponse(status, text)
-      // 上限の超過 (429) は Google 側で数えられないので足さない。それ以外の応答は 1 リクエストとして数える
-      if (status !== 429) await update($, u => ({ ...u, requests: u.requests + 1 }))
-
-      if (parsed.ok) {
-        const after = await update($, u => ({ ...u, calls: u.calls + 1 }))
-        log($, `ok model=${model} requests=${after.requests} in=${prompt.length}`)
-        decision = parsed.decision
-        used = model
-        break
-      }
-
-      log($, `fail model=${model} reason=${parsed.failure} status=${status} in=${prompt.length}`)
-      if (parsed.failure === 'exhausted') {
-        await update($, u => ({ ...u, exhausted: true }))
-        break
-      }
-      if (parsed.failure === 'auth') {
-        authFailed = true
-        $.ui.toast(`${NAME}: Gemini API の認証に失敗した。apiKey を確認する`)
-        break
-      }
-      cooldown.set(model, cfg.skipCalls)
     }
 
     if (decision === undefined) return next(e)

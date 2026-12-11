@@ -6,15 +6,28 @@ const quota = (quotaId: string) => JSON.stringify({ error: { code: 429, status: 
 
 type Req = { url: string; key?: string; body: { contents: { parts: { text: string }[] }[]; generationConfig: { responseMimeType: string } } }
 
-const setup = (on: any, reply: (req: Req) => { status: number; text: string }) => {
+type Extra = { storeGate?: Promise<void>; fetchFails?: boolean }
+
+const setup = (on: any, reply: (req: Req) => { status: number; text: string }, extra: Extra = {}) => {
   mock.clock(on)
-  mock.store(on, {})
+  if (extra.storeGate === undefined) mock.store(on, {})
+  else {
+    // 使用量の書き込みを、gate が開くまで遅らせる
+    const kv = new Map<string, unknown>()
+    on('store.get', (_$: unknown, e: { key: string }) => ({ value: kv.get(e.key) }))
+    on('store.set', async (_$: unknown, e: { key: string; value: unknown }) => {
+      await extra.storeGate
+      kv.set(e.key, e.value)
+      return { value: { isSet: true, version: 1 } }
+    })
+  }
   on('command.register', () => ({ value: undefined }))
   on('session.start', (_$: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   const reqs: Req[] = []
   const models: string[] = []
   on('http.fetch', (_$: unknown, e: { url: string; init?: { body?: string; headers?: Record<string, string> } }) => {
     const req = { url: e.url, key: e.init?.headers?.['x-goog-api-key'], body: JSON.parse(e.init!.body!) } as Req
+    if (extra.fetchFails) return { deny: 'timeout' }
     reqs.push(req)
     const r = reply(req)
     return { value: { ok: r.status < 300, status: r.status, headers: {}, text: r.text } }
@@ -118,4 +131,35 @@ test('/gemini-decision で使用量を表示する', OPTS, async ($: any, on: an
   const r = await $.command.run({ command: 'gemini-decision' })
   expect(r.text).toContain('1 / 3')
   expect(r.text).toContain('成功した判断 1 回')
+})
+
+test('同時に起動した SubAgent は 1 分の上限を二重に数えない', { options: { ...OPTS.options, requestsPerMinute: 2, dailyRequestBudget: 10 } }, async ($: any, on: any) => {
+  const { reqs, models } = setup(on, () => ({ status: 200, text: ok() }))
+  await Promise.all([spawn($), spawn($)])
+  expect(reqs).toHaveLength(2)
+  expect(models).toEqual(['haiku', 'haiku'])
+})
+
+test('使用量の書き込みが終わる前に始まった SubAgent も、1 日の上限を超えない', { options: { ...OPTS.options, requestsPerMinute: 60, dailyRequestBudget: 1 } }, async ($: any, on: any) => {
+  let release!: () => void
+  const storeGate = new Promise<void>(r => (release = r))
+  const { reqs, models } = setup(on, () => ({ status: 200, text: ok() }), { storeGate })
+  const first = spawn($)
+  // 1 つめの応答は届いたが、使用量の書き込みは終わっていない時点で 2 つめを起動する
+  await new Promise(r => setTimeout(r, 20))
+  const second = spawn($)
+  await new Promise(r => setTimeout(r, 20))
+  release()
+  await Promise.all([first, second])
+  expect(reqs).toHaveLength(1)
+  expect(models.filter(m => m === 'haiku')).toHaveLength(1)
+})
+
+test('応答を受け取れなかったリクエストも、1 日の上限には数える', { options: { ...OPTS.options, requestsPerMinute: 60, dailyRequestBudget: 1, models: 'm1' } }, async ($: any, on: any) => {
+  const { models } = setup(on, () => ({ status: 200, text: ok() }), { fetchFails: true })
+  await spawn($)
+  await spawn($)
+  expect(models).toEqual(['(none)', '(none)'])
+  const r = await $.command.run({ command: 'gemini-decision' })
+  expect(r.text).toContain('1 / 1')
 })

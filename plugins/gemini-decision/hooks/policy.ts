@@ -76,14 +76,15 @@ export type Gate = { ok: true } | { ok: false; reason: 'exhausted' | 'daily' | '
 
 /**
  * 通してよいか。1 日の上限と、直近 1 分のリクエスト数 (このセッションが送ったもの) の両方を見る。
- * `pending` は通信中のリクエスト数で、同時に起動した SubAgent の分を先に数える。
+ * `pending` は通信中のリクエスト数で、1 日の上限にだけ足す。1 分の上限は、送った時刻の一覧 (`recentMinute`) に
+ * 通信中の分がすでに入っているので、足さない (二重に数えない)。
  */
 export const gate = (usage: Usage, pending: number, recentMinute: number, cfg: Pick<Config, 'dailyRequestBudget' | 'requestsPerMinute'>): Gate =>
   usage.exhausted
     ? { ok: false, reason: 'exhausted' }
     : usage.requests + pending >= cfg.dailyRequestBudget
       ? { ok: false, reason: 'daily' }
-      : recentMinute + pending >= cfg.requestsPerMinute
+      : recentMinute >= cfg.requestsPerMinute
         ? { ok: false, reason: 'minute' }
         : { ok: true }
 
