@@ -1,5 +1,7 @@
 # gemini-decision
 
+System One の選択は環境変数 `UTAKATA_ROUTER=gemini`。外部送信にはさらに `UTAKATA_EGRESS=gemini` が必要。秘密らしい入力は送信しない。
+
 SubAgent の起動時に、タスクに合う model と effort を Google の Gemini API の決定モデルに判断させて振り分ける。Gemini API の無料枠に収まるよう、1 日と 1 分あたりのリクエスト数を自分で数えて、上限に近づいたら呼び出しを止める。
 
 | 項目 | 内容 |

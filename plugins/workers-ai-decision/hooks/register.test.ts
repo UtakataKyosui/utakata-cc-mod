@@ -10,6 +10,7 @@ type Req = { url: string; auth?: string; body: { messages: { content: string }[]
 type Extra = { storeGate?: Promise<void>; fetchFails?: boolean }
 
 const setup = (on: any, reply: (req: Req) => { status: number; text: string }, extra: Extra = {}) => {
+  mock.env(on, { UTAKATA_ROUTER: 'workers', UTAKATA_EGRESS: 'workers' })
   mock.clock(on)
   if (extra.storeGate === undefined) mock.store(on, {})
   else {

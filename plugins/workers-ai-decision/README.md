@@ -1,5 +1,7 @@
 # workers-ai-decision
 
+System One の選択は環境変数 `UTAKATA_ROUTER=workers`。外部送信にはさらに `UTAKATA_EGRESS=workers` が必要。秘密らしい入力は送信しない。
+
 SubAgent の起動時に、タスクに合う model と effort を Cloudflare Workers AI の決定モデルに判断させて振り分ける。Workers AI の無料枠 (10,000 Neurons/日) の範囲に収まるよう、使用量を自分で数えて上限に近づいたら呼び出しを止める。
 
 | 項目 | 内容 |

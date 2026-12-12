@@ -1,5 +1,7 @@
 # subagent-router
 
+System One の選択は環境変数 `UTAKATA_ROUTER=ollama`（既定）。接続先はループバック限定。
+
 SubAgent の起動時に、タスクに合う model と effort を ollama の決定モデルに判断させて振り分ける。
 
 | 項目 | 内容 |

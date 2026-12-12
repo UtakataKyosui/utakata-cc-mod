@@ -1,3 +1,4 @@
+import { advise, selected } from './system-one'
 import type { Register } from 'claude-code'
 import { type Decision, SCHEMA, buildRequest, readConfig, toDecision } from './policy'
 import { type LlmTransport, callLocalLlm, createLlmState } from './local-llm'
@@ -14,14 +15,16 @@ export const register: Register = (on, options) => {
   const efforts = new Map<string, Decision['effort']>()
 
   on('agent.spawn', async ($, e, next) => {
+    if (!await selected($, 'ollama', e, cfg.ollamaUrl)) return next(e)
     if (e.fork || e.model !== undefined) return next(e)
 
     const r = await callLocalLlm(transport($), cfg.llm, { label: 'subagent-router', prompt: buildRequest(e), schema: SCHEMA, semantic: v => toDecision(v) !== undefined }, state)
     const decision = r.ok ? toDecision(r.value) : undefined
     if (!r.ok || decision === undefined) return next(e)
 
-    const started = await next({ ...e, model: decision.model })
-    if (started.agentId !== undefined) efforts.set(started.agentId, decision.effort)
+    const route = advise($, e, decision, e.subagentType)
+    const started = await next({ ...e, model: route.model })
+    if (started.agentId !== undefined) efforts.set(started.agentId, route.effort)
     $.ui.toast(`subagent-router: ${r.model} → ${decision.model} / ${decision.effort}`)
     return started
   })

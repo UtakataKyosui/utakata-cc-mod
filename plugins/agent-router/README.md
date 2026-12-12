@@ -1,5 +1,7 @@
 # agent-router
 
+System One の選択は環境変数 `UTAKATA_ROUTER=localjev`。接続先はループバック限定。
+
 サブエージェントと Workflow の `agent()` の起動時に、依頼内容を LocalJev（Jev 互換の `POST /v1/systemone`）でロールに分類する function hook。分類したロールに、`~/.claude/skills/agent-routing/data/roles.json` の model と effort を当てる。判定に Claude は使わない。
 
 ## 前提
