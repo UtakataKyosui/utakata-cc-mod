@@ -1,3 +1,4 @@
+import { goalReport, doctor } from './goal-report'
 import type { Register } from 'claude-code'
 import {
   type Config, type Plan, type ProfileName, type Probes, type Status,
@@ -61,12 +62,18 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'harness',
       description: '推奨プロファイルに必要な CLI・Notion 設定・ollama 接続の不足を診断する',
-      argumentHint: `[${Object.keys(PROFILES).join('|')}]`,
+      argumentHint: `[goal|doctor|status|evidence|budget|resume|${Object.keys(PROFILES).join('|')}]`,
     })
     return next(e)
   })
 
   on('command.run', { command: 'harness' }, async ($, e, next) => {
+    const arg = e.args.trim()
+    if (arg === 'doctor' || arg === 'goal') return { text: await doctor($, cfg.timeoutMs) }
+    if (['status', 'evidence', 'budget', 'resume'].includes(arg)) {
+      try { return { text: await goalReport($, arg) } }
+      catch (err) { return { text: 'Goal の確認に失敗: ' + String(err) } }
+    }
     const profile = parseProfileArg(e.args, cfg.profile)
     if (profile === undefined) return { text: `プロファイルは ${Object.keys(PROFILES).join(' / ')} のいずれかを指定すること。` }
     const { plan, probes } = await diagnose($, cfg, profile)

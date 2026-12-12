@@ -35,7 +35,7 @@
 
 最終回答の末尾には `## Handoff`（Done / Result / Next / Refs）を付けさせる。要約は `<handoff>`（`<done>` / `<result>` / `<next>` / `<refs>`、各 `<item>`）の XML 形式で出力させ、このブロックを正本にして、Refs（パス・ブランチ・commit・Issue/PR 番号）を引き継ぎ、前回の Next のうち未完了のものを残す。リモートや `gh` が無い環境では、Issue の文面をドキュメント側に書かせる。`off` にすると規則は与えず、要約の指示も従来のものに戻る。
 
-規則は Compaction のタイミングに関わらず毎ターン効く。Agent が Issue を作るため、不要な Issue が増える場合は規則の文面（[policy.ts](hooks/policy.ts)）を調整する。Handoff の出力は Agent の遵守に依存し、強制しない。
+規則は Compaction のタイミングに関わらず毎ターン効く。Issue 投稿や commit は明示的に依頼された場合に限る。Handoff の出力は Agent の遵守に依存し、強制しない。
 
 ## 導入
 

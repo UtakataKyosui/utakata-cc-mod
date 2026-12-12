@@ -14,7 +14,7 @@
     {
       "name": "auto-compact",
       "source": "./plugins/auto-compact",
-      "description": "ターン終了時の使用率・ターン数やキャッシュ失効を見て自動で Compaction し、要約をテキストに保存する。終了前の Issue 化・ドキュメント化を Agent に義務づける",
+      "description": "ターン終了時の使用率・ターン数やキャッシュ失効を見て自動で Compaction し、要約をテキストに保存する。引き継ぎ規則を与え、Issue 化と commit は明示依頼時に限る",
       "category": "状態とコンテキスト"
     },
     {

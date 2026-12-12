@@ -109,3 +109,12 @@ pnpm run test:integration
 - 模擬エンジンは `turn.step`（ストリーミング）を扱わず、hookの実時間予算も模擬しない。
 
 [プラグイン一覧へ戻る](../../README.md)
+
+## Goal 用の診断
+
+- `/harness doctor` または `/harness goal` で中核Modの有効状態、選択ルーターと重複、gh stack、lake、ael、LocalJev の既定 URL の応答を確認する。カスタム URL と推論の成否は別途確認が必要。
+- `/harness status` で保存時の工程と現在の達成状況、未完了タスク、層と担当範囲を照合する。
+- `/harness evidence` は条件別判定とハッシュ、`/harness budget` は起動・再試行の使用量を表示する。
+- `/harness resume` は保存状態を変更せず、再開に使う Goal ID とコマンドを案内する。
+
+minimal / standard / full / local-llm は従来どおり利用可能。検索、Notion、CLI 補助、振り返り、ストレージ管理は Goal の必須構成に含めない。

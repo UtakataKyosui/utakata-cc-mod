@@ -119,3 +119,15 @@ Edit・Write・MultiEdit の結果に、モデルだけが読む注意を付け�
 - 保証するのは Lean のモデルについての性質だけ。モデルが実際のコードを表しているかどうかはモデルが読み比べた範囲でしか言えず、このModは syncCommit 以降の変更を知らせることでそれを補う。
 - 定理の主張の変更は正規表現で検出しているので、`theorem` の名前を変えたり、`:=` を含む型を書いたりすると見逃すことがある。
 - 完了報告そのものは止められない。手順書・注意・トースト・同期の拒否で判定を守らせる。
+
+## 実装との比較（任意）
+
+このリポジトリの `bun scripts/lean-diff.ts withdraw` を対象プロジェクトを作業ディレクトリとして実行する。別リポジトリではスクリプトの絶対パスを指定する。検証用プロジェクトで内容を確認したアダプターだけを使う。既定のマニフェストと次の `.claude/lean-diff.json` を対応付ける。
+
+```json
+{"withdraw":{"source":"src/account.ts","symbol":"withdraw","definition":"Spec.Account.withdraw","safety":"Spec.Account.withdraw_exact","capability":"Spec.Account.withdraw_succeeds","target":"withdraw_check","adapter":"tests/withdraw.ts","seed":42,"boundaries":[0,1,99,100,101],"count":128}}
+```
+
+Lean 側は lake の実行ファイル、実装側は Bun スクリプトにする。それぞれ固定した残高など同じ前提で対象関数を呼ぶ。標準入力は1行1個の自然数、標準出力は1行1個の JSON 真偽値・安全な整数・文字列。複合入力は入力番号から同じ規則で復元する。大きな整数は文字列で返す。差異があれば最初の反例と seed を出し終了コード1を返す。lake 不在や不正出力も成功に数えない。
+
+このコマンドを Goal の独立した必須条件に登録すると、コード・仕様の変更後に再実行が必要になる。証明と mutation は従来の別記録を使う。比較は有限個の入力に限られ、アダプターが意図した関数を呼ぶことはレビューで確認する。
