@@ -20,7 +20,9 @@
 
 ## 仕組み
 
-`/goal <文面>` の実行時に `command.run` フックが文面を記録し、直後の `prompt.submit` フックで手順書をそのターンの `context` として一度だけ添付する。
+`/goal <文面>` の実行時に `command.run` フックが新しい ID と目的を記録し、直後の `prompt.submit` フックで手順書をそのターンの `context` として一度だけ添付する。文面が同じでも新しい ID になる。
+
+状態はプロジェクト内の `.claude/goals/` に保存する。直下に `.gitignore` を作成し、現在の ID と履歴は `current.json`、各 Goal は `<ID>.json` に記録する。`/goal clear` は選択を解除する。Mod が解釈する `/goal resume` は直近の Goal、`/goal resume <ID>` は指定した履歴を再開する。再開時も手順書を添付する。実行中の SubAgent は停止しない。
 
 ## 設定
 
@@ -35,7 +37,7 @@ userConfigによる設定項目はない。
 
 委譲と検証は添付した手順書に従ってモデルが実行する。フック自身がタスクを作成・起動・監視するわけではない。`clear` / `status` / `off` / `stop` は手順書の添付対象外であり、実行中のSubAgentを停止する機能ではない。
 
-[subagent-router](../subagent-router/README.md) は委譲先のモデル選択、[task-checkpoint](../task-checkpoint/README.md) は状態保存を担当する。
+[subagent-router](../subagent-router/README.md) は委譲先のモデルを選ぶ。[task-checkpoint](../task-checkpoint/README.md) の `/checkpoint history` で ID、`/checkpoint show` でタスクと条件、[execution-budget](../execution-budget/README.md) の `/budget status` で同じ ID の予算を確認できる。この3つの状態管理 Mod は単独でも動作する。
 
 ## 実装と検証
 

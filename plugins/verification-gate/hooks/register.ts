@@ -1,4 +1,7 @@
+import { register as registerAel } from './ael-contract'
 import type { Register } from 'claude-code'
+import { readGoal, type GoalState } from './goal-state'
+import { goalGate, HOST_LIMIT, runConditions } from './goal-state/gate'
 import {
   type Config, type Entry, type Report, type Run,
   EXTRACT_SYSTEM, LINE_MAX_CHARS, MAX_PICK,
@@ -54,6 +57,25 @@ const save = async ($: any, entries: Entry[]) => $.store.set(await key($), entri
 async function reports($: any, entries: Entry[]): Promise<Report[]> {
   const now = entries.length === 0 ? null : await fingerprint($)
   return entries.map(entry => ({ entry, verdict: verdictOf(entry, now) }))
+}
+
+async function status($: any, goal?: GoalState) {
+  if (!goal) return formatReport(await reports($, await load($)))
+  const gate = await goalGate($, goal)
+  return [
+    `Goal ${goal.id} 完了${gate.ok ? '可能' : '保留'}: ${gate.reason}`,
+    ...gate.results.map(r => `- ${r.id} (${r.required ? '必須' : '任意'}): ${r.verdict}`),
+    `code=${gate.codeHash ?? '?'} spec=${gate.specHash ?? '?'}`,
+    HOST_LIMIT,
+  ].join('\n')
+}
+
+async function currentStatus($: any) {
+  try {
+    return await status($, await readGoal($))
+  } catch (err) {
+    return `Goal 完了保留: ${String(err)}\n${HOST_LIMIT}`
+  }
 }
 
 async function execute($: any, cfg: Config, entry: Entry): Promise<{ run: Run; output: string; raw: string }> {
@@ -120,6 +142,7 @@ async function extract($: any, cfg: Config, llm: LlmConfig, state: LlmState, id:
 }
 
 export const register: Register = (on, options) => {
+  registerAel(on, options)
   const cfg = readConfig(options)
   const llm = readLlmConfig(options)
   const llmState = createLlmState()
@@ -171,6 +194,11 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', { tool: DEFINE }, async ($, e) => {
+    try {
+      if (await readGoal($)) return { deny: 'Goal の検証条件は checkpoint の conditions で登録してください' }
+    } catch (err) {
+      return { deny: String(err) }
+    }
     const input = e as unknown as { conditions?: unknown }
     const parsed = parseConditions(input.conditions, cfg.defaultTimeoutMs)
     if (parsed.error !== undefined) return { deny: parsed.error }
@@ -180,6 +208,21 @@ export const register: Register = (on, options) => {
 
   on('tool.call', { tool: RUN }, async ($, e) => {
     const input = e as unknown as { id?: unknown; baseline?: unknown }
+    if (input.id !== undefined && typeof input.id !== 'string') return { deny: 'id は文字列で指定してください' }
+    try {
+      const goal = await readGoal($)
+      if (goal) {
+        const baseline = input.baseline === true
+        await runConditions($, goal, {
+          ...(input.id !== undefined ? { id: input.id } : {}), baseline, timeoutMs: cfg.defaultTimeoutMs,
+        })
+        const current = await readGoal($)
+        if (current?.id !== goal.id || current.conditionRevision !== goal.conditionRevision) return { deny: 'Goal または条件が変更されました。再検証してください' }
+        return { result: (baseline ? '変更前の基準として記録した。\n' : '') + await status($, current) }
+      }
+    } catch (err) {
+      return { deny: `Goal 完了保留: ${String(err)}` }
+    }
     const entries = await load($)
     if (entries.length === 0) return { deny: '受け入れ条件が登録されていない。先に verify_define を呼ぶこと' }
     const targets = typeof input.id === 'string' ? entries.filter(x => x.condition.id === input.id) : entries
@@ -202,11 +245,22 @@ export const register: Register = (on, options) => {
     return { result: [head + body, ...outputs].join('\n\n') }
   })
 
-  on('tool.call', { tool: STATUS }, async ($) => ({ result: formatReport(await reports($, await load($))) }))
+  on('tool.call', { tool: STATUS }, async ($) => ({ result: await currentStatus($) }))
 
-  on('command.run', { command: 'verification' }, async ($) => ({ text: formatReport(await reports($, await load($))) }))
+  on('command.run', { command: 'verification' }, async ($) => ({ text: await currentStatus($) }))
 
   on('turn.complete', async ($, e, next) => {
+    try {
+      const goal = await readGoal($)
+      if (goal) {
+        const gate = await goalGate($, goal)
+        if (!gate.ok) $.ui.toast(`Goal 完了保留: ${gate.reason}。\n${HOST_LIMIT}`)
+        return next(e)
+      }
+    } catch (err) {
+      $.ui.toast(`Goal 完了保留: ${String(err)}。\n${HOST_LIMIT}`)
+      return next(e)
+    }
     const entries = await load($)
     if (entries.length > 0) {
       const state = overall(await reports($, entries))

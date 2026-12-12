@@ -1,15 +1,21 @@
-const SUBCOMMANDS = new Set(['clear', 'status', 'off', 'stop'])
+import { goalAction } from './goal-state'
 
-export const isGoalStatement = (args: string): boolean => {
-  const text = args.trim()
-  return text !== '' && !SUBCOMMANDS.has(text.toLowerCase())
-}
+export const isGoalStatement = (args: string): boolean => goalAction(args) === 'start'
 
 export const buildPlaybook = (goal: string): string =>
   `<goal-orchestration>
 /goal で次のゴールが設定された。
 
 ゴール: ${goal.trim()}
+
+checkpoint が使える場合、op=task でタスク ID と deps を記録する。次に op=conditions の
+conditions に {id, taskId, argv, required:true} をタスクごとに登録する。秘密値は渡さない。
+小規模変更や独立タスクは単一ブランチ。依存タスクは利用可能なら stack_plan の
+layers:[{id,branch,taskIds,scope,dependsOn}] で層を計画し、各層で stack_verify(id)。
+並列で書き込む場合だけ workspace_assign(id=タスクID) で作業範囲を分け、統合を確認する。
+このゴールは commit、push、PR 作成、merge の許可を含まない。
+verify_run で検証してから op=task の status=done、最後に op=complete で証跡を照合する。
+中断時は /checkpoint show で状態を読み直し、未確認の作業を完了扱いしない。
 
 このゴールは、次の手順でオーケストレーションして達成すること。
 ただし、1〜2ファイルの小さな変更や単発の調査のように、分解しても独立したタスクが1つにしかならない場合は、

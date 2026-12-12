@@ -1,3 +1,5 @@
+import { requireReview, beginReview, finishReview } from './goal-review'
+import type { GoalState } from './goal-state'
 import type { Register } from 'claude-code'
 import {
   REVIEWER,
@@ -48,6 +50,13 @@ export const register: Register = (on, options) => {
   let state = initialState()
   let pre = initialPrecheck()
   const reviewers = new Set<string>()
+  const tickets = new Map<string, GoalState>()
+  const inspected = new Set<string>()
+  on('prompt.submit', async ($, e, next) => {
+    const goal = await requireReview($).catch(() => undefined)
+    if (!goal || goal.phase === 'done') return next(e)
+    return next({ ...e, context: [...(e.context ?? []), 'Goal は change-review:reviewer による独立レビュー必須。省略不可。'] })
+  })
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'change-review', description: 'レビュー状況と省略可否を表示する (reset で回数を数え直す)' }).catch(() => undefined)
@@ -124,10 +133,21 @@ export const register: Register = (on, options) => {
 
   on('agent.spawn', async ($, e, next) => {
     if (e.subagentType !== REVIEWER) return next(e)
-    if (exceeded(state, cfg)) return { deny: limitDenyText(cfg) }
-    const started = await next(e)
+    let ticket
+    try {
+      const goal = await requireReview($)
+      if (goal && goal.phase !== 'done') {
+        if ((goal.review?.attempts ?? 0) >= cfg.maxReviews) return { deny: limitDenyText(cfg) }
+        ticket = await beginReview($, goal)
+      }
+    } catch {
+      return { deny: 'Goal のレビュー状態を保存できません。状態と差分を確認してください。' }
+    }
+    if (!ticket && exceeded(state, cfg)) return { deny: limitDenyText(cfg) }
+    const started = await next(ticket ? { ...e, prompt: e.prompt + '\n' + ticket.prompt } : e)
     if (started.agentId !== undefined) {
       reviewers.add(started.agentId)
+      if (ticket) tickets.set(started.agentId, ticket.goal)
       state = { ...state, reviews: state.reviews + 1, severe: undefined, skipped: undefined }
     }
     return started
@@ -137,6 +157,11 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (e.agentId === undefined || !reviewers.has(e.agentId)) return done
     const parsed = parseReport(e.answer)
+    const ticket = tickets.get(e.agentId)
+    if (ticket) {
+      tickets.delete(e.agentId)
+      await finishReview($, ticket, parsed, !inspected.delete(e.agentId) || e.isAborted || e.reason !== 'answer')
+    }
     state = { ...state, severe: parsed.problems.length > 0 ? undefined : parsed.findings.filter(severe).length }
     const note = reportNote(parsed)
     return note === '' ? done : { ...done, text: `${done.text}\n\n${note}` }
@@ -145,6 +170,15 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     if (e.agentId === undefined || !reviewers.has(e.agentId)) return next(e)
     const tool = e.tool as string
+    if (tickets.has(e.agentId)) {
+      const command = (e as unknown as { command?: string }).command
+      const git = tool === 'Bash' && typeof command === 'string' &&
+        /^git (?:diff|show|status|log)(?: (?:HEAD(?:~[0-9]+)?|[a-f0-9]{7,64}|--(?:staged|cached|stat|name-only|oneline|short|no-ext-diff|no-textconv)))*$/.test(command)
+      if (!git && !['Read', 'Grep', 'Glob'].includes(tool)) return { deny: 'Goal レビューは読み取り専用です。' }
+      const done = await next(e)
+      if (!done.deny && (git || tool === 'Read')) inspected.add(e.agentId)
+      return done
+    }
     if (tool === 'Write' || tool === 'Edit' || tool === 'NotebookEdit') {
       return { deny: 'レビュアーは読み取り専用である。修正は実装側が行うので、指摘として報告すること。' }
     }

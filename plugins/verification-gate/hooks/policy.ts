@@ -218,9 +218,9 @@ export const formatExtract = (id: string, ex: Excerpt, c: Collected): string => 
 
 export const guidance = [
   'タスクの完了を報告する前に、受け入れ条件を検証コマンドの実行結果で裏付けること。',
-  '- 作業の開始時に verify_define で受け入れ条件と検証コマンド (argv) を登録する。リポジトリが使っている既存のテストランナーを使い、TDD や全件テストは強制しない',
+  '- /goal 使用時は checkpoint の conditions でタスクごとに必須条件と argv を登録し、単独利用時は verify_define で登録する。リポジトリが使っている既存のテストランナーを使い、TDD や全件テストは強制しない',
   '- 既存の失敗と区別したいときは、変更する前に verify_run の baseline を true にして実行しておく',
   '- 変更を終えたら verify_run で実行し、verify_status で判定を確認する。成功後にファイルを変えたら再実行が必要になる',
   '- 失敗・未実行・タイムアウト・再変更・検証不可の条件を成功として報告しない。検証できないときは理由をユーザーへ示す',
-  '- このプラグインは完了報告を止められない。判定は自分で守ること',
+  '- このプラグインは完了報告を止められない。/goal 使用時は checkpoint でタスクを done にし、最後に complete で Goal の完了を確認する',
 ].join('\n')

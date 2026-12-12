@@ -106,6 +106,8 @@ test('レビュアーを読み取り専用で登録し、システムプロン�
 
 test('再レビュー回数の上限を超えたレビュアーの起動を拒否する', { options: { maxReReviews: 1 } }, async ($: any, on: any) => {
   let n = 0
+  on('session.root', () => ({ value: '/repo' }))
+  on('fs.exists', () => ({ value: false }))
   on('agent.spawn', () => ({ agentId: `r${++n}`, model: 'sonnet' }))
   const spawn = () => $.agent.spawn({ subagentType: 'change-review:reviewer', prompt: 'review', description: 'review' })
   expect((await spawn()).agentId).toBe('r1')
@@ -116,6 +118,8 @@ test('再レビュー回数の上限を超えたレビュアーの起動を拒�
 })
 
 test('レビュアーの報告に不備があれば注記し、編集系のツールを拒否する', async ($: any, on: any) => {
+  on('session.root', () => ({ value: '/repo' }))
+  on('fs.exists', () => ({ value: false }))
   on('agent.spawn', () => ({ agentId: 'r1', model: 'sonnet' }))
   on('turn.complete', (_$: unknown, e: { answer: string }) => ({ text: e.answer }))
   on('tool.call', () => ({ result: 'ok', text: 'ok' }))
@@ -277,6 +281,8 @@ test('off ではツールを登録せず、通信もしない (既存の動作�
 
 test('always: 一次点検は候補を検証して返し、レビュー回数には数えない', { options: { llmMode: 'always', maxReReviews: 0 } }, async ($: any, on: any) => {
   const s = setupLlm(on, () => GOOD_JSON)
+  on('session.root', () => ({ value: '/repo' }))
+  on('fs.exists', () => ({ value: false }))
   on('agent.spawn', () => ({ agentId: 'r1', model: 'sonnet' }))
   await start($)
   expect(s.registered.map(t => t.name)).toEqual(['precheck_diff'])

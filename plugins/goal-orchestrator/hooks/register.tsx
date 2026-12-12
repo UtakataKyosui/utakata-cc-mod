@@ -1,20 +1,25 @@
 import type { Register } from 'claude-code'
 import { buildPlaybook, isGoalStatement } from './playbook'
+import { runGoalCommand } from './goal-state'
 
 export const register: Register = on => {
   let pendingGoal: string | undefined
 
   on('command.run', { command: 'goal' }, async ($, e, next) => {
-    const ran = await next(e)
-
-    if (isGoalStatement(e.args)) {
-      pendingGoal = e.args
-      $.ui.toast('goal-orchestrator: タスク分解と SubAgent 委譲の手順を有効にした')
-    } else {
-      pendingGoal = undefined
+    pendingGoal = undefined
+    let ran
+    try {
+      const { result, goal } = await runGoalCommand($, e.args, async () => (ran = await next(e)))
+      if (goal) {
+        pendingGoal = goal.objective
+        $.ui.toast(`goal-orchestrator: ${goal.id} の手順を有効にした`)
+      }
+      return result
+    } catch (err) {
+      if (isGoalStatement(e.args)) pendingGoal = e.args
+      $.ui.toast(`goal-orchestrator: Goal 保存失敗。/checkpoint show で残作業を確認して再試行。 ${String(err)}`)
+      return ran ?? next(e)
     }
-
-    return ran
   })
 
   on('prompt.submit', ($, e, next) => {

@@ -6,7 +6,36 @@
 
 検証に使用するCLIと、変更状態を取得するためのGitが必要。Git管理外ではコマンドが成功しても、再変更の有無を判断できないため未検証扱いになる。
 
-## 使い方
+## Goal と連携する場合
+
+1. `/goal` で開始し、[task-checkpoint](../task-checkpoint/README.md) にタスクを追加する。たとえばタスク ID が `t1` なら、checkpoint に次の入力で条件を登録する。
+
+   ```json
+   {"op":"conditions","conditions":[{"id":"unit","taskId":"t1","argv":["pnpm","test"],"required":true}]}
+   ```
+
+2. 必要なら変更前に `verify_run` に `{"baseline":true}` を渡す。変更後に `verify_run` を実行する。引数は `{}` で全件、`{"id":"unit"}` で単一条件になる。基準実行は完了の証跡に数えない。
+3. `/verification` で確認し、checkpoint でタスクを `done` にする。全タスク完了後に `{"op":"complete"}` で Goal の完了を申請する。必須条件が空、未成功、失効の場合や、必要なレビュー・層・worktree が未検証の場合は完了できない。
+
+証跡は `.claude/goals/<Goal ID>.verification.json` に保存する。各条件の直近の基準実行と検証について Goal・タスク・条件の ID、条件の版、argv、開始・終了時刻、終了コード、判定、コードと仕様の Git ハッシュを記録する。出力本文は保存せず、Goal 検証では失敗ログの LLM 抽出も行わない。秘密値を argv に含めない。
+
+コマンドの前後と完了時に HEAD、変更ファイル、Git が無視していない未追跡ファイルを照合する。仕様には `.ael/`、`.claude/lean-spec.json`、Lean ファイルなどを含める。Git 取得不能、一覧の切り詰め、内容照合が必要なファイルが 500 件を超える場合は完了を保留する。条件の変更後は再検証が必要になる。
+
+Claude Code Mod の `turn.complete` は主回答の後に通知する API で、回答を取り消せない。保留理由は通知と `/verification` に表示し、checkpoint の保存時に完了遷移を拒否する。
+
+### CLI・CI
+
+対象リポジトリのルートで次を実行する。別リポジトリではスクリプトを絶対パスで指定する。
+
+```sh
+bun run scripts/goal-gate.ts baseline unit
+bun run scripts/goal-gate.ts run
+bun run scripts/goal-gate.ts check
+```
+
+`check` は照合のみを行う。`run` と `baseline` は省略可能な条件 ID を受け付け、登録した argv を直接実行してから同じ照合を行う。終了コードは完了可能なら 0、保留なら 1、Goal 未登録などのエラーなら 2。CLI は Goal を完了に変更しない。CI では信頼できる Goal 設定を用意し、そのチェックアウトで改めて検証する。ローカルの証跡ファイルは署名されていないため、外部から渡された実行記録やコマンドを信用しない。
+
+## 単独で使う場合
 
 1. `mcp__verification-gate__verify_define` で条件を登録する。
 2. 必要なら変更前に `verify_run` を `{"baseline":true}` で実行する。
@@ -92,3 +121,9 @@
 
 [プラグイン一覧へ戻る](../../README.md)
 
+
+## AEL と機能別検証
+
+`.ael/kcl.mod` がある場合、または環境変数 `UTAKATA_AEL=required` で、Goal の条件登録時に `ael check` を必須にする。Git で追跡済みの設定を削除した場合も検査を継続する。Stack の各層にも必須検査を含める。CI では対象プロジェクトのチェックアウトで同じ `ael check` を実行する。既存の AEL 自動フックと重ねて設定しない。
+
+Read 時に `ael contract <file>` を提示し、未確認の制約があれば初回の Edit / Write / MultiEdit を保留する。CLI や設定に問題があれば復旧してから再試行する。シェル経由の編集はこの事前フックの対象外。最終判定では差分全体を照合する。機能ごとの検証手順は [project-verify](skills/project-verify/SKILL.md) を参照。
