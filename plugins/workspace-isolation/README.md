@@ -23,6 +23,12 @@
 
 返されたworktreeのパスをSubAgentへ渡し、その場所で作業させる。assignだけでSubAgentの作業ディレクトリが自動変更されるわけではない。
 
+## /goal での使い方
+
+進行中の Goal がある場合、書き込みには task-checkpoint で登録済みのタスク ID を使う。単一の作業には割り当て不要。並列書き込みの前にタスクごとに `workspace_assign` を呼ぶ。担当範囲・基点・ブランチ・パス・状態と、[stack-pr](../stack-pr/README.md) で計画した層の ID を Goal に記録する。
+
+Goal ごとにブランチは `ws/<Goal ID>/<タスク ID>`、台帳は Git 共通ディレクトリの `workspace-isolation/goals/<Goal ID>/tasks.json` に分ける。再開後は `workspace_status` で台帳と Goal を照合する。台帳や未完了の worktree が欠落した場合は復旧してから再確認する。全書き込みタスクの統合と検証が成功するまで Goal は完了できない。
+
 ## 統合と回収
 
 書き込みタスクには `ws/<id>` ブランチを作る。開始前のユーザー変更は元の作業ツリーに残り、専用worktreeへは含まれない。統合はパッチの適用可否を確認して行い、上書き・3-wayマージ・commit・pushはしない。統合済みと検証済みを区別し、verifyCommandが空なら検証済みへ進めない。

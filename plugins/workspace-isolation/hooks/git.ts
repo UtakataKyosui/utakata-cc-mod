@@ -8,13 +8,14 @@ import {
   formatBlockers,
   isPending,
   isValidId,
-  lines,
   parsePorcelain,
   summarize,
 } from './policy'
 
 export type RunResult = { exitCode: number; stdout: string; stderr: string }
 export type Io = {
+  goalId?: string
+  reserve?: (task: Task) => Promise<void>
   run: (argv: string[], init?: { cwd?: string; stdin?: string; timeoutMs?: number }) => Promise<RunResult>
   read: (path: string) => Promise<string>
   write: (path: string, text: string) => Promise<void>
@@ -32,18 +33,22 @@ const repoOf = async (io: Io): Promise<Repo | undefined> => {
   const top = await io.run(['git', 'rev-parse', '--show-toplevel'])
   const common = await io.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'])
   if (top.exitCode !== 0 || common.exitCode !== 0) return undefined
-  return { root: top.stdout.trim(), store: `${common.stdout.trim()}/workspace-isolation` }
+  const store = `${common.stdout.trim()}/workspace-isolation`
+  return { root: top.stdout.trim(), store: io.goalId ? `${store}/goals/${io.goalId}` : store }
 }
 
 const load = async (io: Io, repo: Repo): Promise<Task[]> => {
   const path = `${repo.store}/tasks.json`
   if (!(await io.exists(path))) return []
-  try {
-    const parsed: unknown = JSON.parse(await io.read(path))
-    return Array.isArray(parsed) ? (parsed as Task[]) : []
-  } catch {
-    return []
-  }
+  const parsed: unknown = JSON.parse(await io.read(path))
+  if (!Array.isArray(parsed)) throw new Error('tasks.json が破損している。退避してから復旧する')
+  return parsed as Task[]
+}
+
+export async function registered(io: Io): Promise<Task[]> {
+  const repo = await repoOf(io)
+  if (!repo) throw new Error('Git の作業領域を確認できない')
+  return load(io, repo)
 }
 
 const save = (io: Io, repo: Repo, tasks: Task[]): Promise<void> =>
@@ -61,30 +66,36 @@ const update = async (io: Io, repo: Repo, task: Task, state: State, extra: Parti
 
 const dirtyFiles = async (io: Io, cwd: string): Promise<string[]> => {
   const r = await io.run(['git', 'status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd })
-  return r.exitCode === 0 ? parsePorcelain(r.stdout) : []
+  if (r.exitCode !== 0) throw new Error(`git status が失敗: ${err(r)}`)
+  return parsePorcelain(r.stdout)
 }
 
 /** worktree の全変更 (コミット済み・未コミット・新規) をベースからの差分として取る。 */
 const snapshot = async (io: Io, task: Task): Promise<{ files: string[]; patch: string } | string> => {
   if (task.path === undefined) return '読み取りタスクには差分がない'
   const cwd = task.path
+  if (io.goalId) {
+    if (!(await io.exists(`${cwd}/.git`))) return `${task.id}: worktree が見つからない。復旧後に再確認する`
+    const branch = await io.run(['git', 'symbolic-ref', '--short', 'HEAD'], { cwd })
+    if (branch.exitCode !== 0 || branch.stdout.trim() !== task.branch) return `${task.id}: 割り当てたブランチと一致しない`
+  }
   const intent = await io.run(['git', 'add', '--intent-to-add', '--all'], { cwd })
   if (intent.exitCode !== 0) return `git add -N が失敗: ${err(intent)}`
-  const names = await io.run(['git', 'diff', '--no-renames', '--name-only', task.base], { cwd })
+  const names = await io.run(['git', 'diff', '--no-renames', '--name-only', '-z', task.base], { cwd })
   const patch = await io.run(['git', 'diff', '--no-renames', '--binary', task.base], { cwd })
   if (names.exitCode !== 0 || patch.exitCode !== 0) return `git diff が失敗: ${err(names.exitCode !== 0 ? names : patch)}`
-  return { files: lines(names.stdout), patch: patch.stdout }
+  return { files: names.stdout.split('\0').filter(Boolean), patch: patch.stdout }
 }
 
 const find = (tasks: Task[], id: unknown): Task | string =>
-  isValidId(id) ? (tasks.find(t => t.id === id) ?? `タスク ${id} は登録されていない`) : 'id は英小文字・数字・ハイフンで指定する'
+  isValidId(id) ? (tasks.find(t => t.id === id) ?? `タスク ${id} は登録されていない`) : 'タスク ID が不正'
 
 export type AssignInput = { id?: string; mode?: Mode; scope?: string[]; description?: string }
 
 export const assign = async (io: Io, cfg: Config, input: AssignInput): Promise<Outcome> => {
   const repo = await repoOf(io)
   if (repo === undefined) return fail('git リポジトリの中で実行すること')
-  if (!isValidId(input.id)) return fail('id は英小文字・数字・ハイフンで指定する')
+  if (!isValidId(input.id)) return fail('タスク ID が不正')
   const mode: Mode = input.mode === 'read' ? 'read' : 'write'
   const scope = (input.scope ?? []).filter(s => typeof s === 'string' && s.trim() !== '')
   if (mode === 'write' && scope.length === 0) return fail('書き込みタスクには scope (担当するパスや glob) が必要')
@@ -109,8 +120,11 @@ export const assign = async (io: Io, cfg: Config, input: AssignInput): Promise<O
   if (mode === 'write') {
     const name = repo.root.split('/').pop() ?? 'repo'
     const parent = cfg.worktreeRoot !== '' ? cfg.worktreeRoot : `${repo.root}/../${name}-workspaces`
-    const path = `${parent}/${input.id}`
-    const branch = `ws/${input.id}`
+    const key = io.goalId ? `${io.goalId}/${input.id}` : input.id
+    const path = `${parent}/${key}`
+    const branch = `ws/${key}`
+    // 作成後に中断しても、未統合の成果を Goal から取りこぼさない。
+    await io.reserve?.({ ...task, path, branch })
     // -b は既存ブランチを上書きしない。ベースは HEAD のコミットで、作業ツリーのユーザー変更には触れない。
     const add = await io.run(['git', 'worktree', 'add', '-b', branch, path, base], { cwd: repo.root })
     if (add.exitCode !== 0) return fail(`worktree を作れない: ${err(add)}`)
@@ -155,7 +169,8 @@ const othersFiles = async (io: Io, tasks: Task[], self: Task): Promise<Record<st
   for (const t of tasks) {
     if (t.id === self.id || t.mode !== 'write' || t.state === 'integrated' || t.state === 'verified') continue
     const snap = await snapshot(io, t)
-    if (typeof snap !== 'string') out[t.id] = snap.files
+    if (typeof snap === 'string') throw new Error(`${t.id} との重なりを検査できない: ${snap}`)
+    out[t.id] = snap.files
   }
   return out
 }

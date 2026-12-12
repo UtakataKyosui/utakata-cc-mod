@@ -42,7 +42,8 @@ const TRANSITIONS: Record<State, State[]> = {
 
 export const canTransition = (from: State, to: State): boolean => TRANSITIONS[from].includes(to)
 
-export const isValidId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)
+export const isValidId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,40}$/.test(id) && !id.includes('..') && !/\.lock$|\.$/.test(id)
 
 const normalize = (p: string): string => p.trim().replace(/^\.\//, '').replace(/\/+$/, '')
 
@@ -184,6 +185,7 @@ export const destructiveGit = (command: string): string | undefined => {
 export const guidance = (): string =>
   [
     '書き込みを行う並列タスクは、委譲前に mcp__workspace-isolation__workspace_assign で専用 worktree と担当範囲を割り当てる。',
+    '- 進行中の Goal があれば、登録済みのタスク ID を id に使う。再開時は workspace_status で照合する',
     '- 委譲先にはその worktree のパスを作業ディレクトリとして伝え、担当範囲外を触らせない',
     '- 統合前に workspace_check で範囲外変更・タスク間の重なり・ユーザー変更との衝突・適用可否を確認する。blocked のものは統合しない',
     '- workspace_integrate は差分を作業ツリーに適用するだけで、commit・push はしない。上書きはせず、衝突時は失敗する',

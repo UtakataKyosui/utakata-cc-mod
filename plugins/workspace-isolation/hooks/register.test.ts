@@ -77,7 +77,7 @@ const fakeIo = (w: World) => {
       if (sub === 'status') return ok(w.dirty.map(f => ` M ${f}\0`).join(''))
       if (sub === 'diff') {
         const names = w.changes[cwd] ?? []
-        return rest.includes('--name-only') ? ok(names.map(n => `${n}\n`).join('')) : ok(names.length > 0 ? `PATCH:${cwd}\n` : '')
+        return rest.includes('--name-only') ? ok(names.map(n => `${n}\0`).join('')) : ok(names.length > 0 ? `PATCH:${cwd}\n` : '')
       }
       if (sub === 'apply') {
         const check = rest.includes('--check')

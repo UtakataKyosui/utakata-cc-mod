@@ -7,6 +7,18 @@
   "repository": "https://github.com/UtakataKyosui/utakata-cc-mod",
   "license": "MIT",
   "userConfig": {
+    "buildCommand": {
+      "type": "string",
+      "title": "Goal の各層のビルド",
+      "description": "信頼する検証コマンドの argv を JSON 配列で指定する。例 [\"pnpm\",\"build\"]",
+      "default": ""
+    },
+    "testCommand": {
+      "type": "string",
+      "title": "Goal の各層のテスト",
+      "description": "信頼する検証コマンドの argv を JSON 配列で指定する。例 [\"pnpm\",\"test\"]",
+      "default": ""
+    },
     "stackPlanningMode": {
       "type": "string",
       "title": "Stack PR の進め方",

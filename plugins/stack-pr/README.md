@@ -2,7 +2,26 @@
 
 Issue の実装を頼まれたとき、変更範囲を見積もらせ、大規模なら `gh stack` の Stack PR に分割して進めさせる。通常規模なら単一 PR のまま進める。
 
-Issue の URL、`Issue #12`、`#12 のイシュー`、`gh stack` などを含むプロンプトに、`prompt.submit` フックが手順書を `context` として添付する。`/` で始まるプロンプトは対象外。
+Issue の URL、`Issue #12`、`#12 のイシュー`、`gh stack` などを含むプロンプトに、`prompt.submit` フックが手順書を `context` として添付する。`/` で始まるプロンプトへの手順書の添付は行わない。
+
+## /goal から各層を検証する
+
+goal-orchestrator と task-checkpoint を併用する場合は、通常のプロンプト判定に関係なく、登録したタスクと依存関係を使える。小規模な作業は単一ブランチで進める。独立した並列書き込みには [workspace-isolation](../workspace-isolation/README.md) を使う。
+
+1. userConfig の `buildCommand` と `testCommand` にそれぞれ信頼するコマンドを JSON 配列の文字列で指定する。例は `["pnpm","build"]` と `["pnpm","test"]`。未設定では検証できない。引数は保存されるため秘密値を入れない。
+2. 依存タスクを下層から順に `mcp__stack-pr__stack_plan` で登録する。初回の HEAD が基点になる。再計画すると各層は未検証に戻る。次はタスク ui が core に依存する場合の例。
+
+```json
+{"layers":[
+  {"id":"core","branch":"feature/core","taskIds":["core"],"scope":["src/core"],"dependsOn":[]},
+  {"id":"ui","branch":"feature/ui","taskIds":["ui"],"scope":["src/ui"],"dependsOn":["core"]}
+]}
+```
+
+3. 利用許可のある操作だけで層を準備し、各ブランチの作業ツリーがクリーンな状態で `mcp__stack-pr__stack_verify` に層の `id` を渡す。下層の取り込みと範囲外変更を確認し、ビルド・テストと必須の場合の `ael check` を実行する。
+4. 再開時は `mcp__stack-pr__stack_status` で照合する。変更・欠落したブランチと、それに依存する上層は再検証する。Goal の完了判定でも各層の SHA と現在の HEAD への取り込みを照合する。
+
+Goal ツールが呼ぶ gh コマンドは利用確認の `gh stack --help` のみ。使えない場合も計画を保存する。Goal 開始や計画の登録だけで commit・push・PR 作成・merge を許可しない。以下の通常の手順も明示的な許可の範囲内で行う。
 
 ## 「変更範囲が大きい」の基準
 
