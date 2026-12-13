@@ -74,6 +74,11 @@ async function workspaceTool($: any, cfg: Config, name: string, input: git.Assig
       const others = previous.workspaceTasks.filter(t => t.id !== task.id)
       goal = await updateGoal($, previous, { workspaceTasks: [...others, record(previous, task)] })
     }
+    io.unreserve = async id => {
+      const current = await readGoal($) ?? goal
+      if (!current) return
+      goal = await updateGoal($, current, { workspaceTasks: current.workspaceTasks.filter(t => t.id !== id) })
+    }
   }
   if (goal && (name === 'workspace_integrate' || name === 'workspace_verify')) {
     const task = goal.workspaceTasks.find(t => t.id === input.id)
@@ -96,6 +101,8 @@ async function workspaceTool($: any, cfg: Config, name: string, input: git.Assig
     default: throw new Error('不明な workspace 操作')
   }
   // Git 側で保存した直後に中断しても、再開時の status で Goal 側を追いつかせる。
+  // 検証コマンドの実行中に他の plugin が Goal を更新していることがあるため読み直す。
+  if (goal) goal = await readGoal($) ?? goal
   if (goal && goal.workspaceTasks.length) {
     const tasks = await git.registered(io)
     const workspaceTasks: WorkspaceTask[] = []

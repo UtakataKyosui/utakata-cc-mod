@@ -83,7 +83,9 @@ async function verify($: any, goal: GoalState, id: unknown, options: Record<stri
   const layer = goal.layers.find(l => l.id === id)
   if (!layer) throw new Error('未登録の層。stack_plan で計画する')
   const lower = goal.layers.filter(l => layer.dependsOn.includes(l.id))
-  if (lower.some(l => !l.verified)) throw new Error('下層を先に再検証する')
+  // gh stack は一直線に積むので、計画順で直下の層の上に載っている。
+  const below = goal.layers[goal.layers.indexOf(layer) - 1]
+  if (lower.some(l => !l.verified) || (below && !below.verified)) throw new Error('下層を先に再検証する')
   // 再検証が中断しても前回の成功を使い回さない。
   const reset = goal.layers.map(l => l.id === id ? { ...l, verified: false } : l)
   const pending = await updateGoal($, goal, { layers: await refreshLayers($, reset) })
@@ -93,12 +95,17 @@ async function verify($: any, goal: GoalState, id: unknown, options: Record<stri
     commands.push(['ael', 'check'])
   }
   const head = await cleanHead($, layer)
-  for (const base of [layer.base, ...lower.map(l => l.head)]) {
-    await run($, ['git', 'merge-base', '--is-ancestor', base, head])
+  for (const base of new Set([layer.base, ...lower.map(l => l.head), ...(below ? [below.head] : [])])) {
+    try {
+      await run($, ['git', 'merge-base', '--is-ancestor', base, head])
+    } catch {
+      throw new Error(`${base.slice(0, 12)} が ${layer.branch} に含まれていない。trunk に積み直したときは stack_plan に base を渡して再計画する`)
+    }
   }
-  const base = lower.at(-1)?.head ?? layer.base
+  const base = below?.head ?? layer.base
   const extra = await run($, ['git', 'diff', '--name-only', '--no-renames', base, head, '--', ...layer.scope.map(s => `:(top,exclude)${s}`)])
-  if (extra) throw new Error(`担当範囲外の変更がある: ${extra.slice(0, 500)}`)
+  if (extra) throw new Error(`担当範囲外の変更がある: ${extra.slice(0, 500)}` +
+    (below ? '' : '\n最下層を trunk に積み直したときは、stack_plan に新しい base を渡して再計画する'))
   const checks: NonNullable<Layer['checks']> = []
   for (const argv of commands) {
     const at = new Date().toISOString()
@@ -113,11 +120,15 @@ async function verify($: any, goal: GoalState, id: unknown, options: Record<stri
   return `${id}: ${head} でビルド・テスト成功`
 }
 
-export async function stackTool($: any, name: string, input: { layers?: unknown; id?: unknown }, options: Record<string, unknown>) {
+export async function stackTool($: any, name: string, input: { layers?: unknown; id?: unknown; base?: unknown }, options: Record<string, unknown>) {
   const goal = await readGoal($)
   if (!goal || goal.phase === 'done') throw new Error('進行中の Goal が必要')
   if (name === 'stack_plan') {
-    const base = goal.layers[0]?.base ?? await run($, ['git', 'rev-parse', '--verify', 'HEAD'])
+    if (input.base !== undefined && (typeof input.base !== 'string' || !/^[\w][\w./-]*$/.test(input.base)))
+      throw new Error('base はブランチ名かコミットを指定する')
+    const base = typeof input.base === 'string'
+      ? await run($, ['git', 'rev-parse', '--verify', `${input.base}^{commit}`])
+      : goal.layers[0]?.base ?? await run($, ['git', 'rev-parse', '--verify', 'HEAD'])
     const layers = planLayers(goal, input.layers, base)
     for (const l of layers) await run($, ['git', 'check-ref-format', `refs/heads/${l.branch}`])
     const workspaceTasks = goal.workspaceTasks.map(({ layerId: _, ...task }) => {

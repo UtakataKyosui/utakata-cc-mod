@@ -9,7 +9,7 @@ Issue の URL、`Issue #12`、`#12 のイシュー`、`gh stack` などを含む
 goal-orchestrator と task-checkpoint を併用する場合は、通常のプロンプト判定に関係なく、登録したタスクと依存関係を使える。小規模な作業は単一ブランチで進める。独立した並列書き込みには [workspace-isolation](../workspace-isolation/README.md) を使う。
 
 1. userConfig の `buildCommand` と `testCommand` にそれぞれ信頼するコマンドを JSON 配列の文字列で指定する。例は `["pnpm","build"]` と `["pnpm","test"]`。未設定では検証できない。引数は保存されるため秘密値を入れない。
-2. 依存タスクを下層から順に `mcp__stack-pr__stack_plan` で登録する。初回の HEAD が基点になる。再計画すると各層は未検証に戻る。次はタスク ui が core に依存する場合の例。
+2. 依存タスクを下層から順に `mcp__stack-pr__stack_plan` で登録する。初回の HEAD が基点になる。最下層を trunk に積み直したときは `base` に新しい起点 (ブランチ名かコミット) を渡して再計画する。再計画すると各層は未検証に戻る。層は一直線に積み、各層は計画順で直下の層の上に載せる。次はタスク ui が core に依存する場合の例。
 
 ```json
 {"layers":[

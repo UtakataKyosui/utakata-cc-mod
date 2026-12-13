@@ -16,6 +16,7 @@ export type RunResult = { exitCode: number; stdout: string; stderr: string }
 export type Io = {
   goalId?: string
   reserve?: (task: Task) => Promise<void>
+  unreserve?: (id: string) => Promise<void>
   run: (argv: string[], init?: { cwd?: string; stdin?: string; timeoutMs?: number }) => Promise<RunResult>
   read: (path: string) => Promise<string>
   write: (path: string, text: string) => Promise<void>
@@ -117,6 +118,7 @@ export const assign = async (io: Io, cfg: Config, input: AssignInput): Promise<O
     createdAt: new Date().toISOString(),
   }
 
+  let left = false
   if (mode === 'write') {
     const name = repo.root.split('/').pop() ?? 'repo'
     const parent = cfg.worktreeRoot !== '' ? cfg.worktreeRoot : `${repo.root}/../${name}-workspaces`
@@ -124,10 +126,24 @@ export const assign = async (io: Io, cfg: Config, input: AssignInput): Promise<O
     const path = `${parent}/${key}`
     const branch = `ws/${key}`
     // 作成後に中断しても、未統合の成果を Goal から取りこぼさない。
+    // 前回 worktree を作った直後に中断していたら、同じブランチの worktree をそのまま引き継ぐ。
+    left = await io.exists(`${path}/.git`) &&
+      (await io.run(['git', 'symbolic-ref', 'HEAD'], { cwd: path })).stdout.trim() === `refs/heads/${branch}`
+    if (left) {
+      const fork = await io.run(['git', 'merge-base', base, branch], { cwd: repo.root })
+      if (fork.exitCode !== 0) return fail(`既存の worktree のベースを解決できない: ${err(fork)}`)
+      task.base = fork.stdout.trim()
+    }
     await io.reserve?.({ ...task, path, branch })
-    // -b は既存ブランチを上書きしない。ベースは HEAD のコミットで、作業ツリーのユーザー変更には触れない。
-    const add = await io.run(['git', 'worktree', 'add', '-b', branch, path, base], { cwd: repo.root })
-    if (add.exitCode !== 0) return fail(`worktree を作れない: ${err(add)}`)
+    if (!left) {
+      // -b は既存ブランチを上書きしない。ベースは HEAD のコミットで、作業ツリーのユーザー変更には触れない。
+      const add = await io.run(['git', 'worktree', 'add', '-b', branch, path, base], { cwd: repo.root })
+      if (add.exitCode !== 0) {
+        // 作れなかった予約は残さない。残すと Goal が未検証の worktree で止まり続ける。
+        await io.unreserve?.(task.id)
+        return fail(`worktree を作れない: ${err(add)}`)
+      }
+    }
     const resolved = await io.run(['git', 'rev-parse', '--show-toplevel'], { cwd: path })
     task.path = resolved.exitCode === 0 ? resolved.stdout.trim() : path
     task.branch = branch
@@ -138,7 +154,7 @@ export const assign = async (io: Io, cfg: Config, input: AssignInput): Promise<O
     mode === 'read'
       ? `${task.id}: 読み取りタスクとして登録した。共有の作業ツリーを読むだけにし、書き込ませない。`
       : [
-          `${task.id}: worktree を作成した。`,
+          left ? `${task.id}: 前回作成した worktree を引き継いだ。` : `${task.id}: worktree を作成した。`,
           `- 作業ディレクトリ: ${task.path}`,
           `- ブランチ: ${task.branch} / ベース: ${base.slice(0, 12)}`,
           `- 担当範囲: ${scope.join(', ')}`,

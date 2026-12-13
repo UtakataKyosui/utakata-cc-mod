@@ -12,8 +12,15 @@ const layer = {
 const tools = [
   {
     name: 'stack_plan',
-    description: 'Goal の依存タスクを下層から順に計画する。再計画すると層の証跡が失効する。小規模変更には使わない。',
-    inputSchema: { type: 'object', properties: { layers: { type: 'array', items: layer } }, required: ['layers'] },
+    description: 'Goal の依存タスクを下層から順に計画する。再計画すると層の証跡が失効する。小規模変更には使わない。trunk に積み直した後は base に新しい起点を渡す。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        layers: { type: 'array', items: layer },
+        base: { type: 'string', description: '最下層の起点 (ブランチ名かコミット)。省略時は前回の起点、初回は HEAD' },
+      },
+      required: ['layers'],
+    },
   },
   {
     name: 'stack_verify',
@@ -38,7 +45,7 @@ export const register: Register = (on, options) => {
   for (const { name } of tools) {
     on('tool.call', { tool: `mcp__stack-pr__${name}` }, async ($, e) => {
       try {
-        return { result: await stackTool($, name, e as { layers?: unknown; id?: unknown }, options) }
+        return { result: await stackTool($, name, e as { layers?: unknown; id?: unknown; base?: unknown }, options) }
       } catch (err) {
         return { deny: String(err) }
       }
