@@ -20,6 +20,9 @@ describe('System One の外部送信判定', () => {
     ['Slack 更新トークン', 'xoxe-1-' + 'a'.repeat(20)],
     ['GitHub トークン', 'ghp_' + 'a'.repeat(36)],
     ['秘密鍵', '-----BEGIN RSA PRIVATE KEY-----'],
+    ['JSON のパスワード', '{"password":"correct-horse-battery-staple"}'],
+    ['JSON の API キー', "{'api_key': 'abcdef123456'}"],
+    ['YAML の secret', 'client_secret: abcdef'],
   ])('%s を含む依頼は外部へ送らない', async (_name, prompt) => {
     expect(await ask(prompt)).toBe(false)
   })

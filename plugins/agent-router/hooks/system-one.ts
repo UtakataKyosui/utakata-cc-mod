@@ -11,7 +11,7 @@ export async function selected($: any, provider: Provider, task: Request, endpoi
     if (endpoint && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/i.test(endpoint)) return true
     if (provider !== 'workers' && provider !== 'gemini') return false
     if (await $.env.get('UTAKATA_EGRESS') !== provider) return false
-    return !/(?:-----BEGIN .*PRIVATE KEY|\b(?:sk[-_]|rk_|xox[abeprs]-|gh[pousr]_|github_pat_|glpat-|npm_|AKIA)[\w-]{8,}|\bAIza[\w-]{30,}|\bBearer\s+[\w.~+/-]{16,}|\beyJ[\w-]{10,}\.[\w-]{10,}|(?:token|password|api[_-]?key|authorization|secret)\s*[:=])/i.test(task.description + '\n' + task.prompt)
+    return !/(?:-----BEGIN .*PRIVATE KEY|\b(?:sk[-_]|rk_|xox[abeprs]-|gh[pousr]_|github_pat_|glpat-|npm_|AKIA)[\w-]{8,}|\bAIza[\w-]{30,}|\bBearer\s+[\w.~+/-]{16,}|\beyJ[\w-]{10,}\.[\w-]{10,}|(?:token|password|passwd|api[_-]?key|authorization|secret)["']?\s*[:=])/i.test(task.description + '\n' + task.prompt)
   } catch { return false }
 }
 
