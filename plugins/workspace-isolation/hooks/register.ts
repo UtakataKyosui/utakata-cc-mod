@@ -111,7 +111,15 @@ async function workspaceTool($: any, cfg: Config, name: string, input: git.Assig
       if (!t || (t.state !== 'verified' && !(await io.exists(`${t.path}/.git`)))) {
         workspaceTasks.push({ ...saved, state: 'blocked' })
         r = { ok: false, text: `${r.text}\n${saved.id}: 台帳または worktree が見つからない。復旧後 workspace_status で再確認する` }
-      } else workspaceTasks.push(record(goal, t))
+      } else {
+        // 統合後に worktree が変わったら、Goal 側では未検証として扱い完了を止める。
+        const changed = await git.drift(io, t)
+        if (changed === undefined) workspaceTasks.push(record(goal, t))
+        else {
+          workspaceTasks.push({ ...record(goal, t), state: 'blocked' })
+          if (!r.text.includes(changed)) r = { ok: r.ok, text: `${r.text}\n${changed}` }
+        }
+      }
     }
     if (JSON.stringify(workspaceTasks) !== JSON.stringify(goal.workspaceTasks)) await updateGoal($, goal, { workspaceTasks })
   }

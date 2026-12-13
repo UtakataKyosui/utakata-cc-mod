@@ -88,6 +88,21 @@ const snapshot = async (io: Io, task: Task): Promise<{ files: string[]; patch: s
   return { files: names.stdout.split('\0').filter(Boolean), patch: patch.stdout }
 }
 
+const hashOf = async (io: Io, cwd: string, patch: string): Promise<string | undefined> => {
+  const r = await io.run(['git', 'hash-object', '--stdin'], { cwd, stdin: patch })
+  return r.exitCode === 0 ? r.stdout.trim() : undefined
+}
+
+/** 統合後に worktree の差分が変わっていれば理由を返す。指紋のない記録は見ない。 */
+export const drift = async (io: Io, task: Task): Promise<string | undefined> => {
+  if (task.mode !== 'write' || task.fingerprint === undefined || !(task.state === 'integrated' || task.state === 'verified'))
+    return undefined
+  const snap = await snapshot(io, task)
+  if (typeof snap === 'string') return snap
+  if ((await hashOf(io, task.path!, snap.patch)) === task.fingerprint) return undefined
+  return `${task.id}: 統合後に worktree が変更された。追加の変更は未統合。workspace_collect で回収し、取り込んでから改めて検証する`
+}
+
 const find = (tasks: Task[], id: unknown): Task | string =>
   isValidId(id) ? (tasks.find(t => t.id === id) ?? `タスク ${id} は登録されていない`) : 'タスク ID が不正'
 
@@ -175,6 +190,9 @@ export const status = async (io: Io): Promise<Outcome> => {
     if (t.mode === 'write' && !(t.state === 'integrated' || t.state === 'verified')) {
       const snap = await snapshot(io, t)
       rows.push(typeof snap === 'string' ? `${t.id}: 変更の取得に失敗 (${snap})` : `${t.id}: 変更 ${snap.files.length} ファイル`)
+    } else {
+      const changed = await drift(io, t)
+      if (changed !== undefined) rows.push(changed)
     }
   }
   return done([summarize(tasks), ...rows].join('\n'))
@@ -252,7 +270,8 @@ export const integrate = async (io: Io, id: unknown): Promise<Outcome> => {
     return fail(`適用に失敗した。作業ツリーは変更されていない: ${err(applied)}`)
   }
   // チェック済みの扱いにしてから統合済みへ進める。
-  const e = await update(io, repo, { ...task, state: 'ready' }, 'integrated')
+  const fingerprint = await hashOf(io, task.path!, r.patch)
+  const e = await update(io, repo, { ...task, state: 'ready' }, 'integrated', fingerprint ? { fingerprint } : {})
   if (e !== undefined) return fail(e)
   return done(
     `${task.id}: ${r.files.length} ファイルを作業ツリーに適用した (commit・push はしていない)。\n統合済みだが未検証。workspace_verify で検証するまで完了と報告しない。`,
@@ -267,11 +286,16 @@ export const verify = async (io: Io, cfg: Config, id: unknown): Promise<Outcome>
   if (typeof task === 'string') return fail(task)
   if (task.state !== 'integrated') return fail(`${task.id} は ${task.state}。統合済みのタスクだけ検証できる`)
   if (cfg.verifyCommand === '') return fail('verifyCommand が未設定。統合済みのまま完了にはしない')
+  const changed = await drift(io, task)
+  if (changed !== undefined) return fail(changed)
   const r = await io.run(['sh', '-c', cfg.verifyCommand], { cwd: repo.root, timeoutMs: 600_000 })
   if (r.exitCode !== 0) {
     const tail = `${r.stdout}\n${r.stderr}`.trim().split('\n').slice(-20).join('\n')
     return fail(`検証に失敗 (exit ${r.exitCode})。統合済み・未検証のまま。\n${tail}`)
   }
+  // 検証中に worktree が変わったら、統合先だけの成功で完了にしない。
+  const after = await drift(io, task)
+  if (after !== undefined) return fail(after)
   const e = await update(io, repo, task, 'verified')
   return e === undefined ? done(`${task.id}: 検証に成功した。完了。`) : fail(e)
 }

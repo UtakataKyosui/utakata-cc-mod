@@ -155,3 +155,36 @@ test('worktree を作れなかった割り当ては Goal に残さない', async
   expect((await state()).workspaceTasks).toEqual([])
   expect(await gate()).not.toContain('worktree')
 })
+
+test('統合・検証後に worktree を変えたら、追加の変更を取り込むまで完了させない', async () => {
+  const { $, workspace, state, gate, git } = await fixture('workspace-isolation')
+  expect((await workspace('assign')).result).toContain('worktree')
+  await stackTool($, 'stack_plan', { layers }, {})
+  const task = (await state()).workspaceTasks[0]!
+  git('switch', '-qc', 'feature/core')
+  writeFileSync(join(task.path, 'core.txt'), 'task')
+  expect((await workspace('integrate')).result).toContain('適用')
+  writeFileSync(join(task.path, 'core.txt'), 'task, then more')
+  expect((await workspace('verify')).deny).toContain('統合後に worktree が変更された')
+  writeFileSync(join(task.path, 'core.txt'), 'task')
+  expect((await workspace('verify')).result).toContain('成功')
+  expect(await gate()).not.toContain('worktree')
+  writeFileSync(join(task.path, 'core.txt'), 'edited after verify')
+  expect((await workspace('status')).result).toContain('統合後に worktree が変更された')
+  expect((await state()).workspaceTasks[0]?.state).toBe('blocked')
+  expect(await gate()).toContain('worktree')
+})
+
+test('同じ層の中のタスク依存は dependsOn に書かなくてよい', async () => {
+  const { $, stack, state } = await fixture()
+  const goal = await state()
+  const task = (id: string, deps: string[]) => ({ id, deps, title: id, status: 'pending' as const, artifacts: [], note: '', updatedAt: '' })
+  await updateGoal($, goal, { tasks: [task('types', []), task('core', ['types']), task('ui', ['core'])] })
+  const plan = [
+    { id: 'core', branch: 'feature/core', taskIds: ['core', 'types'], scope: ['core.txt'], dependsOn: [] },
+    { id: 'ui', branch: 'feature/ui', taskIds: ['ui'], scope: ['ui.txt'], dependsOn: [] },
+  ]
+  expect((await stack('plan', { layers: plan })).deny).toContain('dependsOn')
+  plan[1]!.dependsOn = ['core']
+  expect((await stack('plan', { layers: plan })).result).toContain('計画')
+})

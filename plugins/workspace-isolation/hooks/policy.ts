@@ -29,6 +29,8 @@ export type Task = {
   state: State
   createdAt: string
   patchFile?: string
+  /** 統合した差分の指紋。統合後に worktree が変わったかを見る */
+  fingerprint?: string
 }
 
 const TRANSITIONS: Record<State, State[]> = {

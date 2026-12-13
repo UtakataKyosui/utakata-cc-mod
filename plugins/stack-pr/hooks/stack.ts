@@ -26,6 +26,8 @@ export function planLayers(goal: GoalState, input: unknown, base: string): Layer
       const task = goal.tasks.find(t => t.id === taskId)
       if (!task || owners.has(taskId)) throw new Error(`${taskId}: 未登録または重複したタスク`)
       for (const dep of task.deps) {
+        // 同じ層のタスクへの依存は層の中で解決する。
+        if (taskIds.includes(dep)) continue
         const lower = owners.get(dep)
         if (!lower || !dependsOn.includes(lower)) throw new Error(`${taskId}: ${dep} の層を dependsOn に指定する`)
       }
