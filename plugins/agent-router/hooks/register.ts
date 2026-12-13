@@ -1,3 +1,4 @@
+import { advise, selected } from './system-one'
 import type { EngineInterface, On, PluginOptions } from "claude-code";
 import {
   classifyAgentType,
@@ -92,6 +93,7 @@ export function register(on: On, options: PluginOptions) {
   const pendingByDescription = new Map<string, { effort: Effort }[]>();
 
   on("agent.spawn", async ($, e, next) => {
+    if (!await selected($, "localjev", e, settings.endpoint)) return next(e);
     const kind = classifyAgentType(e.subagentType, e.fork === true);
     if (kind.kind === "skip") return next(e);
     const definition = kind.kind === "defined-file" ? await agentDefinition($, kind.name) : undefined;
@@ -102,6 +104,7 @@ export function register(on: On, options: PluginOptions) {
     if (roles === undefined) return next(e);
     const decision = await decide($, settings.endpoint, settings.confidenceThreshold, roles, e.description, e.prompt);
     if (decision === undefined) return next(e);
+    advise($, e, decision.spec, decision.role);
     showStatus($, statusLine(decision, scope, settings.mode));
     if (settings.mode === "observe") return next(e);
 
@@ -138,6 +141,7 @@ export function register(on: On, options: PluginOptions) {
   // Workflow の agent() は agent.spawn を通らないため、スクリプトに shim を差し込んで model と effort を当てる
   on("tool.call", { tool: "Workflow" }, async ($, e, next) => {
     if (e.tool !== "Workflow" || e.script === undefined || e.script.includes(SHIM_MARKER)) return next(e);
+    if (!await selected($, "localjev", { description: "", prompt: e.script }, settings.endpoint)) return next(e);
     const meta = readWorkflowMeta(e.script);
     if (meta === undefined) return next(e);
     const roles = await loadRoles($);

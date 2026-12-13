@@ -1,3 +1,4 @@
+import { advise, selected } from './system-one'
 import type { EngineInterface, Register } from 'claude-code'
 import { type Decision, type Usage, buildBody, buildRequest, endpoint, estimateCost, formatUsage, gate, neurons, parseResponse, pickCandidates, readConfig, readUsage, SYSTEM, tick, utcDay } from './policy'
 
@@ -42,6 +43,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: NAME }, async $ => ({ text: formatUsage(await load($), cfg) }))
 
   on('agent.spawn', async ($, e, next) => {
+    if (!await selected($, 'workers', e)) return next(e)
     if (e.fork || e.subagentType === 'fork' || e.model !== undefined || !cfg.ready || authFailed) return next(e)
 
     const prompt = buildRequest(e)
@@ -115,8 +117,9 @@ export const register: Register = (on, options) => {
 
     if (decision === undefined) return next(e)
 
-    const started = await next({ ...e, model: decision.model })
-    if (started.agentId !== undefined) efforts.set(started.agentId, decision.effort)
+    const route = advise($, e, decision, e.subagentType)
+    const started = await next({ ...e, model: route.model })
+    if (started.agentId !== undefined) efforts.set(started.agentId, route.effort)
     $.ui.toast(`${NAME}: ${used.split('/').pop()} → ${decision.model} / ${decision.effort}`)
     return started
   })

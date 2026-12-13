@@ -90,6 +90,7 @@ describe('goal-orchestrator と subagent-router', () => {
   test('ollama が応答しないときは timeoutSeconds で見切り、全モデル失敗後にそのまま起動する', async () => {
     const h = await boot([GOAL, ROUTER], { http: () => new Promise(() => {}) })
     const pending = h.spawn()
+    await h.advance(0) // ルーター選択後にタイムアウトの時計を進める
     await h.advance(30_000)
     await h.advance(30_000)
     const spawned = await pending
@@ -201,7 +202,7 @@ describe('hook の順序・context・拒否・タイムアウト・依存先停�
     const h = await boot([SC, CTX, FINDER, RUST, ROUTER, NOTION(), GOAL, COMPACT], { proc: installed([]) })
     await h.start()
     expect(h.tools).toEqual([])
-    expect(ids(await h.compose())).toEqual(['base', 'source-citation:guidance'])
+    expect(ids(await h.compose())).toEqual(['base', 'auto-compact:handoff', 'source-citation:guidance'])
     expect((await h.toolCall({ tool: 'Bash', command: 'cat a' })).reached).toBe(1)
     expect((await h.spawn()).seen[0].model).toBeUndefined()
     expect((await h.submit('databases の query が 404 になる')).context).toBeUndefined()

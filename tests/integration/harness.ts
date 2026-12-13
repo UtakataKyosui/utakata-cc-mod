@@ -35,6 +35,7 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
   const tools: string[] = []
   const commands: string[] = []
   const files = new Map<string, string>()
+  const store = new Map<string, unknown>()
   const skipped: string[] = []
   const history: { type: string; name: string }[] = []
 
@@ -72,6 +73,12 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
   }
 
   const makeEngine = (plugin: string) => ({
+    store: {
+      get: async (key: string) => store.get(`${plugin}:${key}`),
+      set: async (key: string, value: unknown) => void store.set(`${plugin}:${key}`, value),
+    },
+    agent: { list: async () => [] },
+    env: { get: async (_name: string) => undefined },
     plugin: { name: plugin, root: `/plugins/${plugin}` },
     clock,
     ui: { toast: (t: string) => void toasts.push(t), log: (t: string) => void logs.push(t), status: () => {} },
@@ -97,6 +104,11 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
       },
       write: async (p: string, t: string) => void files.set(p, t),
       exists: async (p: string) => files.has(p),
+      stat: async (p: string) => {
+        const text = files.get(p)
+        if (text === undefined) throw new Error(`ENOENT ${p}`)
+        return { size: text.length, mtimeMs: 0 }
+      },
     },
     session: {
       root: async () => '/repo',

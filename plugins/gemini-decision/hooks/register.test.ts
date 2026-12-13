@@ -9,6 +9,7 @@ type Req = { url: string; key?: string; body: { contents: { parts: { text: strin
 type Extra = { storeGate?: Promise<void>; fetchFails?: boolean }
 
 const setup = (on: any, reply: (req: Req) => { status: number; text: string }, extra: Extra = {}) => {
+  mock.env(on, { UTAKATA_ROUTER: 'gemini', UTAKATA_EGRESS: 'gemini' })
   mock.clock(on)
   if (extra.storeGate === undefined) mock.store(on, {})
   else {

@@ -41,7 +41,7 @@ function answer(choice: string, confidence: number) {
 
 /** roles.json と agents/*.md を読ませ、LocalJev の応答を返し、起動に使われた model を記録する。 */
 function world(on: On, opts: { reply?: (state: string) => string; files?: Record<string, string> } = {}) {
-  mock.env(on, { HOME });
+  mock.env(on, { HOME, UTAKATA_ROUTER: "localjev" });
   // 判定の打ち切りタイマーを止めておき、LocalJev の応答が先に届く状況にする
   mock.clock(on);
   const files: Record<string, string> = {
