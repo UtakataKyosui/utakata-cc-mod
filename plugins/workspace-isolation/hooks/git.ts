@@ -8,13 +8,15 @@ import {
   formatBlockers,
   isPending,
   isValidId,
-  lines,
   parsePorcelain,
   summarize,
 } from './policy'
 
 export type RunResult = { exitCode: number; stdout: string; stderr: string }
 export type Io = {
+  goalId?: string
+  reserve?: (task: Task) => Promise<void>
+  unreserve?: (id: string) => Promise<void>
   run: (argv: string[], init?: { cwd?: string; stdin?: string; timeoutMs?: number }) => Promise<RunResult>
   read: (path: string) => Promise<string>
   write: (path: string, text: string) => Promise<void>
@@ -32,18 +34,22 @@ const repoOf = async (io: Io): Promise<Repo | undefined> => {
   const top = await io.run(['git', 'rev-parse', '--show-toplevel'])
   const common = await io.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'])
   if (top.exitCode !== 0 || common.exitCode !== 0) return undefined
-  return { root: top.stdout.trim(), store: `${common.stdout.trim()}/workspace-isolation` }
+  const store = `${common.stdout.trim()}/workspace-isolation`
+  return { root: top.stdout.trim(), store: io.goalId ? `${store}/goals/${io.goalId}` : store }
 }
 
 const load = async (io: Io, repo: Repo): Promise<Task[]> => {
   const path = `${repo.store}/tasks.json`
   if (!(await io.exists(path))) return []
-  try {
-    const parsed: unknown = JSON.parse(await io.read(path))
-    return Array.isArray(parsed) ? (parsed as Task[]) : []
-  } catch {
-    return []
-  }
+  const parsed: unknown = JSON.parse(await io.read(path))
+  if (!Array.isArray(parsed)) throw new Error('tasks.json が破損している。退避してから復旧する')
+  return parsed as Task[]
+}
+
+export async function registered(io: Io): Promise<Task[]> {
+  const repo = await repoOf(io)
+  if (!repo) throw new Error('Git の作業領域を確認できない')
+  return load(io, repo)
 }
 
 const save = (io: Io, repo: Repo, tasks: Task[]): Promise<void> =>
@@ -61,30 +67,51 @@ const update = async (io: Io, repo: Repo, task: Task, state: State, extra: Parti
 
 const dirtyFiles = async (io: Io, cwd: string): Promise<string[]> => {
   const r = await io.run(['git', 'status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd })
-  return r.exitCode === 0 ? parsePorcelain(r.stdout) : []
+  if (r.exitCode !== 0) throw new Error(`git status が失敗: ${err(r)}`)
+  return parsePorcelain(r.stdout)
 }
 
 /** worktree の全変更 (コミット済み・未コミット・新規) をベースからの差分として取る。 */
 const snapshot = async (io: Io, task: Task): Promise<{ files: string[]; patch: string } | string> => {
   if (task.path === undefined) return '読み取りタスクには差分がない'
   const cwd = task.path
+  if (io.goalId) {
+    if (!(await io.exists(`${cwd}/.git`))) return `${task.id}: worktree が見つからない。復旧後に再確認する`
+    const branch = await io.run(['git', 'symbolic-ref', '--short', 'HEAD'], { cwd })
+    if (branch.exitCode !== 0 || branch.stdout.trim() !== task.branch) return `${task.id}: 割り当てたブランチと一致しない`
+  }
   const intent = await io.run(['git', 'add', '--intent-to-add', '--all'], { cwd })
   if (intent.exitCode !== 0) return `git add -N が失敗: ${err(intent)}`
-  const names = await io.run(['git', 'diff', '--no-renames', '--name-only', task.base], { cwd })
+  const names = await io.run(['git', 'diff', '--no-renames', '--name-only', '-z', task.base], { cwd })
   const patch = await io.run(['git', 'diff', '--no-renames', '--binary', task.base], { cwd })
   if (names.exitCode !== 0 || patch.exitCode !== 0) return `git diff が失敗: ${err(names.exitCode !== 0 ? names : patch)}`
-  return { files: lines(names.stdout), patch: patch.stdout }
+  return { files: names.stdout.split('\0').filter(Boolean), patch: patch.stdout }
+}
+
+const hashOf = async (io: Io, cwd: string, patch: string): Promise<string | undefined> => {
+  const r = await io.run(['git', 'hash-object', '--stdin'], { cwd, stdin: patch })
+  return r.exitCode === 0 ? r.stdout.trim() : undefined
+}
+
+/** 統合後に worktree の差分が変わっていれば理由を返す。指紋のない記録は見ない。 */
+export const drift = async (io: Io, task: Task): Promise<string | undefined> => {
+  if (task.mode !== 'write' || task.fingerprint === undefined || !(task.state === 'integrated' || task.state === 'verified'))
+    return undefined
+  const snap = await snapshot(io, task)
+  if (typeof snap === 'string') return snap
+  if ((await hashOf(io, task.path!, snap.patch)) === task.fingerprint) return undefined
+  return `${task.id}: 統合後に worktree が変更された。追加の変更は未統合。workspace_collect で回収し、取り込んでから改めて検証する`
 }
 
 const find = (tasks: Task[], id: unknown): Task | string =>
-  isValidId(id) ? (tasks.find(t => t.id === id) ?? `タスク ${id} は登録されていない`) : 'id は英小文字・数字・ハイフンで指定する'
+  isValidId(id) ? (tasks.find(t => t.id === id) ?? `タスク ${id} は登録されていない`) : 'タスク ID が不正'
 
 export type AssignInput = { id?: string; mode?: Mode; scope?: string[]; description?: string }
 
 export const assign = async (io: Io, cfg: Config, input: AssignInput): Promise<Outcome> => {
   const repo = await repoOf(io)
   if (repo === undefined) return fail('git リポジトリの中で実行すること')
-  if (!isValidId(input.id)) return fail('id は英小文字・数字・ハイフンで指定する')
+  if (!isValidId(input.id)) return fail('タスク ID が不正')
   const mode: Mode = input.mode === 'read' ? 'read' : 'write'
   const scope = (input.scope ?? []).filter(s => typeof s === 'string' && s.trim() !== '')
   if (mode === 'write' && scope.length === 0) return fail('書き込みタスクには scope (担当するパスや glob) が必要')
@@ -106,14 +133,32 @@ export const assign = async (io: Io, cfg: Config, input: AssignInput): Promise<O
     createdAt: new Date().toISOString(),
   }
 
+  let left = false
   if (mode === 'write') {
     const name = repo.root.split('/').pop() ?? 'repo'
     const parent = cfg.worktreeRoot !== '' ? cfg.worktreeRoot : `${repo.root}/../${name}-workspaces`
-    const path = `${parent}/${input.id}`
-    const branch = `ws/${input.id}`
-    // -b は既存ブランチを上書きしない。ベースは HEAD のコミットで、作業ツリーのユーザー変更には触れない。
-    const add = await io.run(['git', 'worktree', 'add', '-b', branch, path, base], { cwd: repo.root })
-    if (add.exitCode !== 0) return fail(`worktree を作れない: ${err(add)}`)
+    const key = io.goalId ? `${io.goalId}/${input.id}` : input.id
+    const path = `${parent}/${key}`
+    const branch = `ws/${key}`
+    // 作成後に中断しても、未統合の成果を Goal から取りこぼさない。
+    // 前回 worktree を作った直後に中断していたら、同じブランチの worktree をそのまま引き継ぐ。
+    left = await io.exists(`${path}/.git`) &&
+      (await io.run(['git', 'symbolic-ref', 'HEAD'], { cwd: path })).stdout.trim() === `refs/heads/${branch}`
+    if (left) {
+      const fork = await io.run(['git', 'merge-base', base, branch], { cwd: repo.root })
+      if (fork.exitCode !== 0) return fail(`既存の worktree のベースを解決できない: ${err(fork)}`)
+      task.base = fork.stdout.trim()
+    }
+    await io.reserve?.({ ...task, path, branch })
+    if (!left) {
+      // -b は既存ブランチを上書きしない。ベースは HEAD のコミットで、作業ツリーのユーザー変更には触れない。
+      const add = await io.run(['git', 'worktree', 'add', '-b', branch, path, base], { cwd: repo.root })
+      if (add.exitCode !== 0) {
+        // 作れなかった予約は残さない。残すと Goal が未検証の worktree で止まり続ける。
+        await io.unreserve?.(task.id)
+        return fail(`worktree を作れない: ${err(add)}`)
+      }
+    }
     const resolved = await io.run(['git', 'rev-parse', '--show-toplevel'], { cwd: path })
     task.path = resolved.exitCode === 0 ? resolved.stdout.trim() : path
     task.branch = branch
@@ -124,7 +169,7 @@ export const assign = async (io: Io, cfg: Config, input: AssignInput): Promise<O
     mode === 'read'
       ? `${task.id}: 読み取りタスクとして登録した。共有の作業ツリーを読むだけにし、書き込ませない。`
       : [
-          `${task.id}: worktree を作成した。`,
+          left ? `${task.id}: 前回作成した worktree を引き継いだ。` : `${task.id}: worktree を作成した。`,
           `- 作業ディレクトリ: ${task.path}`,
           `- ブランチ: ${task.branch} / ベース: ${base.slice(0, 12)}`,
           `- 担当範囲: ${scope.join(', ')}`,
@@ -145,6 +190,9 @@ export const status = async (io: Io): Promise<Outcome> => {
     if (t.mode === 'write' && !(t.state === 'integrated' || t.state === 'verified')) {
       const snap = await snapshot(io, t)
       rows.push(typeof snap === 'string' ? `${t.id}: 変更の取得に失敗 (${snap})` : `${t.id}: 変更 ${snap.files.length} ファイル`)
+    } else {
+      const changed = await drift(io, t)
+      if (changed !== undefined) rows.push(changed)
     }
   }
   return done([summarize(tasks), ...rows].join('\n'))
@@ -155,7 +203,8 @@ const othersFiles = async (io: Io, tasks: Task[], self: Task): Promise<Record<st
   for (const t of tasks) {
     if (t.id === self.id || t.mode !== 'write' || t.state === 'integrated' || t.state === 'verified') continue
     const snap = await snapshot(io, t)
-    if (typeof snap !== 'string') out[t.id] = snap.files
+    if (typeof snap === 'string') throw new Error(`${t.id} との重なりを検査できない: ${snap}`)
+    out[t.id] = snap.files
   }
   return out
 }
@@ -221,7 +270,8 @@ export const integrate = async (io: Io, id: unknown): Promise<Outcome> => {
     return fail(`適用に失敗した。作業ツリーは変更されていない: ${err(applied)}`)
   }
   // チェック済みの扱いにしてから統合済みへ進める。
-  const e = await update(io, repo, { ...task, state: 'ready' }, 'integrated')
+  const fingerprint = await hashOf(io, task.path!, r.patch)
+  const e = await update(io, repo, { ...task, state: 'ready' }, 'integrated', fingerprint ? { fingerprint } : {})
   if (e !== undefined) return fail(e)
   return done(
     `${task.id}: ${r.files.length} ファイルを作業ツリーに適用した (commit・push はしていない)。\n統合済みだが未検証。workspace_verify で検証するまで完了と報告しない。`,
@@ -236,11 +286,16 @@ export const verify = async (io: Io, cfg: Config, id: unknown): Promise<Outcome>
   if (typeof task === 'string') return fail(task)
   if (task.state !== 'integrated') return fail(`${task.id} は ${task.state}。統合済みのタスクだけ検証できる`)
   if (cfg.verifyCommand === '') return fail('verifyCommand が未設定。統合済みのまま完了にはしない')
+  const changed = await drift(io, task)
+  if (changed !== undefined) return fail(changed)
   const r = await io.run(['sh', '-c', cfg.verifyCommand], { cwd: repo.root, timeoutMs: 600_000 })
   if (r.exitCode !== 0) {
     const tail = `${r.stdout}\n${r.stderr}`.trim().split('\n').slice(-20).join('\n')
     return fail(`検証に失敗 (exit ${r.exitCode})。統合済み・未検証のまま。\n${tail}`)
   }
+  // 検証中に worktree が変わったら、統合先だけの成功で完了にしない。
+  const after = await drift(io, task)
+  if (after !== undefined) return fail(after)
   const e = await update(io, repo, task, 'verified')
   return e === undefined ? done(`${task.id}: 検証に成功した。完了。`) : fail(e)
 }

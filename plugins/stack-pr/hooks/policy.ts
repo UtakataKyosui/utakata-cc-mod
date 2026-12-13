@@ -84,6 +84,7 @@ export const buildPlaybook = (cfg: Config, mode: Mode = cfg.stackPlanningMode): 
   const softFiles = Math.round(cfg.maxFiles / 2)
   return `${MARKER}
 Issue の実装が依頼された。着手前に変更範囲を見積もり、「大規模」なら gh stack の Stack PR で、そうでなければ通常の単一 PR で進めること。
+以下の手順は許可を得た操作に限る。Goal 開始や Issue の実装依頼だけで commit・push・PR 作成・merge は許可されない。許可がなければ計画とローカルの変更・検証に留める。
 
 ## 1. 変更範囲の見積もり
 Issue 本文・コメント・受け入れ条件を読み、関連するコードを Grep / Glob で確認して、次を見積もる。
