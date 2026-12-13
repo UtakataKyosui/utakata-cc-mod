@@ -1,9 +1,7 @@
-export const MODELS = ['haiku', 'sonnet', 'opus'] as const
-export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+import { efforts as EFFORTS, models as MODELS, modelRoute as toDecision, type ModelRoute } from './system-one'
 
-export type RouteModel = (typeof MODELS)[number]
-export type RouteEffort = (typeof EFFORTS)[number]
-export type Decision = { model: RouteModel; effort: RouteEffort }
+export type Decision = ModelRoute
+export { toDecision }
 
 /** Workers AI の無料枠 (Workers Free / Paid 共通の、1 日あたりの無料分)。 */
 export const FREE_NEURONS_PER_DAY = 10_000
@@ -169,13 +167,6 @@ export const buildBody = (prompt: string) =>
     max_tokens: MAX_OUTPUT_TOKENS,
     temperature: 0,
   })
-
-export const toDecision = (v: unknown): Decision | undefined => {
-  const d = v as { model?: unknown; effort?: unknown } | null
-  const model = MODELS.find(m => m === d?.model)
-  const effort = EFFORTS.find(x => x === d?.effort)
-  return model !== undefined && effort !== undefined ? { model, effort } : undefined
-}
 
 export type Failure = 'exhausted' | 'auth' | 'model' | 'busy' | 'http' | 'invalid'
 

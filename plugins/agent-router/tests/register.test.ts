@@ -156,6 +156,8 @@ test("roles.json に無いロールは選択肢に入れず、判定されても
   const req = systemOneRequest("d", "p", roles);
   expect(Object.keys(req.questions.role.criteria)).toEqual(["review"]);
   expect(pickRole(answer("design", 0.99), roles, 0.5)).toBe(undefined);
+  expect(pickRole(answer("__proto__", 0.99), roles, 0.5)).toBe(undefined);
+  expect(pickRole('{"answers":{"role":{"choice":"review","confidence":1e500}}}', roles, 0.5)).toBe(undefined);
 });
 
 test("依頼文は 2000 文字で切って送る", () => {

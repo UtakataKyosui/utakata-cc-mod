@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { selected } from './index'
 
-const env = (vars: Record<string, string>) => ({ env: { get: async (k: string) => vars[k] } })
+const env = (vars: Record<string, string>) => ({ env: { get: async (key: string) => vars[key] } })
 const gemini = env({ UTAKATA_ROUTER: 'gemini', UTAKATA_EGRESS: 'gemini' })
 const ask = (prompt: string) => selected(gemini, 'gemini', { description: 'task', prompt })
 
@@ -10,6 +10,11 @@ describe('System One の外部送信判定', () => {
     expect(await ask('README の誤字を直して')).toBe(true)
     expect(await selected(env({ UTAKATA_ROUTER: 'gemini' }), 'gemini', { description: 'task', prompt: 'x' })).toBe(false)
     expect(await selected(gemini, 'workers', { description: 'task', prompt: 'x' })).toBe(false)
+  })
+
+  test('外部ルーターにループバック URL を渡しても送信許可を省略できない', async () => {
+    expect(await selected(env({ UTAKATA_ROUTER: 'gemini' }), 'gemini', { description: 'task', prompt: 'x' }, 'http://localhost')).toBe(false)
+    expect(await selected(env({ UTAKATA_ROUTER: 'ollama' }), 'ollama', { description: 'task', prompt: 'x' }, 'http://localhost.example.org')).toBe(false)
   })
 
   test.each([

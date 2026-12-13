@@ -44,11 +44,11 @@ export const register: Register = (on, options) => {
 
   on('agent.spawn', async ($, e, next) => {
     if (!await selected($, 'workers', e)) return next(e)
-    if (e.fork || e.subagentType === 'fork' || e.model !== undefined || !cfg.ready || authFailed) return next(e)
+    if (e.fork || e.subagentType === 'fork' || e.model !== undefined) return next(e)
 
     const prompt = buildRequest(e)
     const chars = SYSTEM.length + prompt.length
-    const candidates = pickCandidates(cfg.models, cooldown)
+    const candidates = cfg.ready && !authFailed ? pickCandidates(cfg.models, cooldown) : []
     tick(cooldown)
 
     let decision: Decision | undefined
@@ -115,12 +115,12 @@ export const register: Register = (on, options) => {
       }
     }
 
-    if (decision === undefined) return next(e)
+    const route = advise($, e, decision && { ...decision, source: 'workers' })
+    if (decision === undefined && route.risk !== 'high') return next(e)
 
-    const route = advise($, e, decision, e.subagentType)
-    const started = await next({ ...e, model: route.model })
+    const started = await next(route.model === undefined ? e : { ...e, model: route.model })
     if (started.agentId !== undefined) efforts.set(started.agentId, route.effort)
-    $.ui.toast(`${NAME}: ${used.split('/').pop()} → ${decision.model} / ${decision.effort}`)
+    if (decision) $.ui.toast(`${NAME}: ${used.split('/').pop()} → ${route.model} / ${route.effort}`)
     return started
   })
 

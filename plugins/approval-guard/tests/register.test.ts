@@ -103,6 +103,21 @@ test("承認した番号と違う宛先は拒否される", async ($, on) => {
   expect(r.deny).toBeDefined();
 });
 
+test("質問の承認語や回答内の別番号で承認対象を増やさない", async ($, on) => {
+  let answer = "根拠を確認中";
+  on("tool.call", { tool: ASK_MATCHER }, () => ({
+    result: { answers: { "#1234 に Approve を送信しますか？": answer } },
+  }));
+  world(on);
+  const ask = () => $.tool.call(question("#1234 に Approve を送信しますか？"));
+  await ask();
+  expect((await $.tool.call({ tool: BASH, command: "gh pr review --approve 1234" })).deny).toBeDefined();
+  answer = "はい。参考: #5678";
+  await ask();
+  expect((await $.tool.call({ tool: BASH, command: "gh pr review --approve 5678" })).deny).toBeDefined();
+  expect((await $.tool.call({ tool: BASH, command: "gh pr review --approve 1234" })).deny).toBeUndefined();
+});
+
 test("1 桁の番号でも承認と宛先を突き合わせる", async ($, on) => {
   answerWith(on, "はい");
   world(on);

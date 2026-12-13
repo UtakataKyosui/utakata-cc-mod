@@ -2,12 +2,10 @@ import { type LlmConfig, buildBody as buildLlmBody, pickCandidates, readLlmConfi
 
 export { pickCandidates, tick }
 
-export const MODELS = ['haiku', 'sonnet', 'opus'] as const
-export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+import { efforts as EFFORTS, models as MODELS, modelRoute as toDecision, type ModelRoute } from './system-one'
 
-export type RouteModel = (typeof MODELS)[number]
-export type RouteEffort = (typeof EFFORTS)[number]
-export type Decision = { model: RouteModel; effort: RouteEffort }
+export type Decision = ModelRoute
+export { toDecision }
 
 export type Config = {
   ollamaUrl: string
@@ -68,13 +66,6 @@ export const buildRequest = (task: { subagentType: string; description: string; 
     `description: ${task.description}`,
     `prompt:\n${task.prompt.slice(0, PROMPT_LIMIT)}`,
   ].join('\n')
-
-export const toDecision = (v: unknown): Decision | undefined => {
-  const d = v as { model?: unknown; effort?: unknown } | null
-  const model = MODELS.find(m => m === d?.model)
-  const effort = EFFORTS.find(x => x === d?.effort)
-  return model !== undefined && effort !== undefined ? { model, effort } : undefined
-}
 
 export const parseDecision = (text: string): Decision | undefined => {
   try {

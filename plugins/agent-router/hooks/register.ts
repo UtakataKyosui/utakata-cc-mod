@@ -54,7 +54,13 @@ async function loadRoles($: EngineInterface): Promise<Record<string, RoleSpec> |
   const home = await $.env.get("HOME");
   if (!home) return undefined;
   const text = await readOptional($, `${home}/.claude/skills/agent-routing/data/roles.json`);
-  return text === undefined ? undefined : parseRoles(text);
+  if (text === undefined) return undefined;
+  try {
+    const roles = parseRoles(text);
+    return Object.keys(roles).length === 0 ? undefined : roles;
+  } catch {
+    return undefined;
+  }
 }
 
 async function decide(
@@ -70,11 +76,11 @@ async function decide(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(systemOneRequest(description, prompt, roles)),
+      timeoutMs: DECIDE_TIMEOUT_MS,
     })
     .then((res) => (res.ok ? pickRole(res.text, roles, threshold) : undefined))
     .catch(() => undefined);
-  const timeout = $.clock.sleep(DECIDE_TIMEOUT_MS).then(() => undefined);
-  return Promise.race([request, timeout]);
+  return request;
 }
 
 function showStatus($: EngineInterface, text: string) {
@@ -101,17 +107,16 @@ export function register(on: On, options: PluginOptions) {
     if (!scope.model && !scope.effort) return next(e);
 
     const roles = await loadRoles($);
-    if (roles === undefined) return next(e);
-    const decision = await decide($, settings.endpoint, settings.confidenceThreshold, roles, e.description, e.prompt);
-    if (decision === undefined) return next(e);
-    advise($, e, decision.spec, decision.role);
-    showStatus($, statusLine(decision, scope, settings.mode));
+    const decision = roles && await decide($, settings.endpoint, settings.confidenceThreshold, roles, e.description, e.prompt);
+    const route = advise($, e, decision && { ...decision.spec, role: decision.role, source: "localjev" });
+    if (decision === undefined && (route.risk !== "high" || !scope.effort)) return next(e);
+    if (decision) showStatus($, statusLine({ ...decision, spec: { ...decision.spec, effort: route.effort } }, scope, settings.mode));
     if (settings.mode === "observe") return next(e);
 
-    const pending = { effort: decision.spec.effort };
+    const pending = { effort: route.effort };
     if (scope.effort) pendingByDescription.set(e.description, [...(pendingByDescription.get(e.description) ?? []), pending]);
     try {
-      const result = await next(scope.model ? { ...e, model: decision.spec.model } : e);
+      const result = await next(scope.model && decision ? { ...e, model: decision.spec.model } : e);
       if (scope.effort && result.agentId !== undefined) effortByAgent.set(result.agentId, pending.effort);
       return result;
     } finally {
@@ -145,8 +150,6 @@ export function register(on: On, options: PluginOptions) {
     const meta = readWorkflowMeta(e.script);
     if (meta === undefined) return next(e);
     const roles = await loadRoles($);
-    if (roles === undefined) return next(e);
-
     const summary = meta.description ?? "";
     const targets = [
       // title だけでは判定を誤りやすいため、detail の無いフェーズは全体の判定に任せる
@@ -157,22 +160,24 @@ export function register(on: On, options: PluginOptions) {
       ),
       ...(summary === "" ? [] : [{ label: "*", description: summary, prompt: "" }]),
     ];
-    const decided = await Promise.all(
-      targets.map(async (t) => ({
-        label: t.label,
-        decision: await decide($, settings.endpoint, settings.confidenceThreshold, roles, t.description, t.prompt),
-      })),
-    );
-    const decisions = decided.filter((d): d is { label: string; decision: Decision } => d.decision !== undefined);
-    if (decisions.length === 0) return next(e);
-    showStatus($, workflowStatusLine(decisions, settings.mode));
+    const advised = await Promise.all(targets.map(async (task) => {
+      const decision = roles && await decide($, settings.endpoint, settings.confidenceThreshold, roles, task.description, task.prompt);
+      const route = advise($, task, decision && { ...decision.spec, role: decision.role, source: "localjev" });
+      return { label: task.label, decision, route };
+    }));
+    const decisions = advised.flatMap(({ label, decision, route }) => decision
+      ? [{ label, decision: { ...decision, spec: { ...decision.spec, effort: route.effort } } }] : []);
+    if (decisions.length > 0) showStatus($, workflowStatusLine(decisions, settings.mode));
     if (settings.mode === "observe") return next(e);
 
     const routes: WorkflowRoutes = { phases: {} };
-    for (const { label, decision } of decisions) {
-      if (label === "*") routes.fallback = decision.spec;
-      else routes.phases[label] = decision.spec;
+    for (const { label, decision, route } of advised) {
+      if (decision === undefined && route.risk !== "high") continue;
+      const spec = { model: route.model, effort: route.effort };
+      if (label === "*") routes.fallback = spec;
+      else routes.phases[label] = spec;
     }
+    if (routes.fallback === undefined && Object.keys(routes.phases).length === 0) return next(e);
     return next({ ...e, script: injectShim(e.script, meta, routes) });
   });
 }

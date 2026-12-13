@@ -1,5 +1,5 @@
-import { requireReview, beginReview, finishReview } from './goal-review'
-import { readGoal, updateGoal, type GoalState } from './goal-state'
+import { requireReview, beginReview, finishReview, type ReviewTicket } from './goal-review'
+import { clean, readGoal, updateGoal } from './goal-state'
 import type { Register } from 'claude-code'
 import {
   REVIEWER,
@@ -36,8 +36,9 @@ import {
   precheckTool,
 } from './policy'
 import { type LlmTransport, callLocalLlm, createLlmState, readLlmConfig } from './local-llm'
-import { GOAL_WRITE_TOOLS, goalWriteDeniedResolved } from './goal-state/guard'
-import { filterKeys, hardenedGit, hasChanges, parseReviewerGit, showsChanges } from './reviewer-git'
+import { GOAL_WRITE_TOOLS, goalWriteDeniedResolved, normalize } from './goal-state/guard'
+import { filterKeys } from './goal-state/review'
+import { hardenedGit, parseReviewerGit, showsChanges } from './reviewer-git'
 
 const transport = ($: any): LlmTransport => ({
   fetch: (url, init) => $.http.fetch(url, init),
@@ -52,8 +53,9 @@ export const register: Register = (on, options) => {
   let state = initialState()
   let pre = initialPrecheck()
   const reviewers = new Set<string>()
-  const tickets = new Map<string, GoalState>()
-  const inspected = new Set<string>()
+  const goalReviewers = new Set<string>()
+  const tickets = new Map<string, { ticket: ReviewTicket; inspected: boolean; unread: Set<string> }>()
+  let launching = false
   on('tool.call', { tool: GOAL_WRITE_TOOLS }, async ($, e, next) => {
     const deny = await goalWriteDeniedResolved($, e as unknown as Record<string, unknown>)
     return deny === undefined ? next(e) : { deny }
@@ -87,10 +89,22 @@ export const register: Register = (on, options) => {
       // Goal のレビュー回数も数え直す。状態 (合否) はそのまま残す。
       const goal = await readGoal($).catch(() => undefined)
       if (goal && goal.phase !== 'done' && goal.review && goal.review.attempts > 0) {
+        if (launching || [...tickets.values()].some(t => t.ticket.goal.id === goal.id)) return { text: 'レビュー実行中です' }
         const saved = await updateGoal($, goal, { review: { ...goal.review, attempts: 0 } }).then(() => true, () => false)
         if (!saved) return { text: 'change-review: Goal のレビュー回数を保存できなかった。状態を確認して再実行する' }
       }
       return { text: 'change-review: レビュー回数を数え直した' }
+    }
+    const goal = await readGoal($).catch(() => undefined)
+    if (goal) {
+      const review = goal.review
+      const reason = review?.reason ?? '独立レビュー未実施'
+      const remaining = review?.unresolved
+      return { text: [
+        `change-review: Goal ${goal.id} / 独立レビュー ${review?.attempts ?? 0}/${cfg.maxReviews} 回`,
+        reason,
+        remaining && !reason.includes(remaining) ? remaining : undefined,
+      ].filter(Boolean).join('\n') }
     }
     const diff = await $.process.run(['git', 'diff', '--shortstat', 'HEAD']).catch(() => undefined)
     if (diff === undefined || diff.exitCode !== 0) {
@@ -145,34 +159,47 @@ export const register: Register = (on, options) => {
 
   on('agent.spawn', async ($, e, next) => {
     if (e.subagentType !== REVIEWER) return next(e)
-    let ticket
+    if (launching) return { deny: 'レビュー起動中です' }
+    let ticket: ReviewTicket | undefined
+    launching = true
     try {
       const goal = await requireReview($)
       if (goal && goal.phase !== 'done') {
-        if ((goal.review?.attempts ?? 0) >= cfg.maxReviews) return { deny: limitDenyText(cfg) }
+        if ([...tickets.values()].some(t => t.ticket.goal.id === goal.id)) return { deny: 'Goal の独立レビューが実行中です' }
+        if ((goal.review?.attempts ?? 0) >= cfg.maxReviews) {
+          return { deny: [limitDenyText(cfg), goal.review?.reason, goal.review?.unresolved].filter(Boolean).join('\n') }
+        }
         ticket = await beginReview($, goal)
       }
-    } catch {
-      return { deny: 'Goal のレビュー状態を保存できません。状態と差分を確認してください。' }
+      if (!ticket && exceeded(state, cfg)) return { deny: limitDenyText(cfg) }
+      // 呼び出し側からの指示や会話を継承せず、保存済みの Goal と取得した差分だけを渡す。
+      const started = await next(ticket ? { ...e, fork: false, prompt: ticket.prompt, description: 'Goal の独立レビュー' } : e)
+      if (started.agentId !== undefined) {
+        reviewers.add(started.agentId)
+        if (ticket) {
+          goalReviewers.add(started.agentId)
+          tickets.set(started.agentId, { ticket, inspected: !ticket.scope.tracked, unread: new Set(ticket.source.untracked) })
+        }
+        state = { ...state, reviews: state.reviews + 1, severe: undefined, skipped: undefined }
+      } else if (ticket) {
+        await finishReview($, ticket.goal, parseReport(''), true)
+      }
+      return started
+    } catch (err) {
+      return { deny: 'Goal のレビューを起動できません: ' + clean(err instanceof Error ? err.message : err, 500) }
+    } finally {
+      launching = false
     }
-    if (!ticket && exceeded(state, cfg)) return { deny: limitDenyText(cfg) }
-    const started = await next(ticket ? { ...e, prompt: e.prompt + '\n' + ticket.prompt } : e)
-    if (started.agentId !== undefined) {
-      reviewers.add(started.agentId)
-      if (ticket) tickets.set(started.agentId, ticket.goal)
-      state = { ...state, reviews: state.reviews + 1, severe: undefined, skipped: undefined }
-    }
-    return started
   })
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
     if (e.agentId === undefined || !reviewers.has(e.agentId)) return done
     const parsed = parseReport(e.answer)
-    const ticket = tickets.get(e.agentId)
-    if (ticket) {
+    const active = tickets.get(e.agentId)
+    if (active) {
       tickets.delete(e.agentId)
-      await finishReview($, ticket, parsed, !inspected.delete(e.agentId) || e.isAborted || e.reason !== 'answer', e.answer)
+      await finishReview($, active.ticket.goal, parsed, !active.inspected || active.unread.size > 0 || e.isAborted || e.reason !== 'answer', e.answer)
     }
     state = { ...state, severe: parsed.problems.length > 0 ? undefined : parsed.findings.filter(severe).length }
     const note = reportNote(parsed)
@@ -182,17 +209,33 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     if (e.agentId === undefined || !reviewers.has(e.agentId)) return next(e)
     const tool = e.tool as string
-    if (tickets.has(e.agentId)) {
+    if (goalReviewers.has(e.agentId)) {
       const git = tool === 'Bash' ? parseReviewerGit((e as unknown as { command?: unknown }).command) : undefined
       if (!git && !['Read', 'Grep', 'Glob'].includes(tool)) return { deny: 'Goal レビューは読み取り専用です。' }
+      const active = tickets.get(e.agentId)
+      const base = active?.ticket.scope.base
+      const revs = git?.args.filter(a => !a.startsWith('--'))
+      const reviewBase = git && active && base && showsChanges(git) && revs?.length === 1 &&
+        (revs[0] === base || (revs[0] === 'HEAD' && base === active.ticket.source.head)) ? base : undefined
       let call = e
       if (git) {
-        const command = hardenedGit(git, (await filterKeys($)) ?? ['?'])
+        const read = reviewBase ? { sub: 'diff' as const, args: [reviewBase] } : git
+        const command = hardenedGit(read, (await filterKeys($)) ?? ['?'])
         if (command === undefined) return { deny: 'git の filter 設定を確認できないため、Goal レビューでは git を実行できません。' }
         call = { ...e, command } as typeof e
       }
       const done = await next(call)
-      if (!done.deny && git && showsChanges(git) && await hasChanges($, git)) inspected.add(e.agentId)
+      if (active && !done.deny && !done.isError) {
+        if (reviewBase) active.inspected = true
+        if (tool === 'Read') {
+          const { file_path, offset, limit } = e as { file_path?: string; offset?: number; limit?: number }
+          if (file_path && (offset === undefined || offset === 1) && limit === undefined) {
+            const root = await $.session.root()
+            const path = normalize(file_path, root)
+            for (const pending of active.unread) if (normalize(pending, root) === path) active.unread.delete(pending)
+          }
+        }
+      }
       return done
     }
     if (tool === 'Write' || tool === 'Edit' || tool === 'NotebookEdit') {

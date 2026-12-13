@@ -2,7 +2,7 @@
 // claude plugin test は検証中のプラグイン以外のフォルダを読めないため、実プラグインの同時検証は bun で行う。
 // 連鎖の規則 (先に載せたプラグインが外側、hook が例外を投げたら飛ばす) は plugins/harness-profile/hooks/engine.test.ts で実エンジンと照合している。
 type Fn = (...args: any[]) => any
-type Hook = { plugin: string; matcher: Record<string, unknown> | undefined; fn: Fn }
+type Hook = { plugin: string; matcher: Record<string, unknown> | undefined; fn: Fn; fallback?: Fn }
 type ProcResult = { exitCode: number; stdout: string; stderr: string }
 
 export type Spec = { name: string; dir: string; options?: Record<string, unknown> }
@@ -12,6 +12,7 @@ export type World = {
   http: (url: string, init?: { body?: string }) => { ok: boolean; status: number; text: string } | Promise<{ ok: boolean; status: number; text: string }>
   usagePercent: () => number | undefined
   compact: () => unknown | Promise<unknown>
+  env: (name: string) => string | undefined
   settings: () => unknown
 }
 
@@ -20,6 +21,7 @@ export const defaultWorld = (): World => ({
   http: () => ({ ok: false, status: 503, text: '' }),
   usagePercent: () => 10,
   compact: () => ({ messages: [{ role: 'user', text: '要約', toolUses: [] }], tokensBefore: 130000, tokensAfter: 8000 }),
+  env: () => undefined,
   settings: () => ({}),
 })
 
@@ -78,7 +80,7 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
       set: async (key: string, value: unknown) => void store.set(`${plugin}:${key}`, value),
     },
     agent: { list: async () => [] },
-    env: { get: async (_name: string) => undefined },
+    env: { get: async (name: string) => world.env(name) },
     plugin: { name: plugin, root: `/plugins/${plugin}` },
     clock,
     ui: { toast: (t: string) => void toasts.push(t), log: (t: string) => void logs.push(t), status: () => {} },
@@ -125,7 +127,9 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
     mod.register((event: string, a: unknown, b?: unknown) => {
       const matcher = typeof a === 'function' ? undefined : (a as Record<string, unknown>)
       const fn = (typeof a === 'function' ? a : b) as Fn
-      hooks.set(event, [...(hooks.get(event) ?? []), { plugin: spec.name, matcher, fn }])
+      const hook: Hook = { plugin: spec.name, matcher, fn }
+      hooks.set(event, [...(hooks.get(event) ?? []), hook])
+      return { catch: (fallback: Fn) => { hook.fallback = fallback } }
     }, spec.options ?? {})
   }
 
@@ -145,6 +149,7 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
       try {
         return await hook.fn(engines.get(hook.plugin), e, next)
       } catch (err) {
+        if (hook.fallback) return hook.fallback(engines.get(hook.plugin), e, next)
         skipped.push(`${hook.plugin}: ${event}: ${String(err)}`)
         return called ? result : run(i + 1, e)
       }
@@ -163,6 +168,7 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
     tools,
     commands,
     files,
+    store,
     skipped,
     start: () => dispatch('session.start', {}, (e: unknown) => e),
     compose: async () =>
@@ -187,6 +193,15 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
         return { model: e.model ?? 'default', agentId: 'a1' }
       })
       return r.then(v => ({ ...v, seen }))
+    },
+    turnStep: async (input: { agentId: string; effort?: string }) => {
+      const chain = hooks.get('turn.step') ?? []
+      const run = async function* (index: number, event: typeof input): AsyncGenerator<typeof input> {
+        const hook = chain[index]
+        if (hook === undefined) yield event
+        else yield* hook.fn(engines.get(hook.plugin), event, (next: typeof input) => run(index + 1, next))
+      }
+      return (await run(0, input).next()).value
     },
     complete: (answer: string, extra: Record<string, unknown> = {}) =>
       dispatch('turn.complete', { answer, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', ...extra }, (e: unknown) => e),

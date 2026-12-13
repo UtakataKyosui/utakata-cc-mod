@@ -14,7 +14,9 @@ conditions に {id, taskId, argv, required:true} をタスクごとに登録す�
 layers:[{id,branch,taskIds,scope,dependsOn}] で層を計画し、各層で stack_verify(id)。
 並列で書き込む場合だけ workspace_assign(id=タスクID) で作業範囲を分け、統合を確認する。
 このゴールは commit、push、PR 作成、merge の許可を含まない。
-verify_run で検証してから op=task の status=done、最後に op=complete で証跡を照合する。
+verify_run で検証してから op=task の status=done を記録する。
+テスト削除や AEL・Lean の仕様変更は op=review_reason で path と変更理由を記録する。
+最新の差分と検証記録を change-review:reviewer に独立確認させ、最後に op=complete で照合する。
 中断時は /checkpoint show で状態を読み直し、未確認の作業を完了扱いしない。
 
 このゴールは、次の手順でオーケストレーションして達成すること。

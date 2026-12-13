@@ -61,6 +61,9 @@ const RESOLVE = 'p=$1; rest=; while [ ! -d "$p" ]; do rest="/$(basename -- "$p")
  * リンク経由で .claude/goals に届く書き込みも拒否する。実パスを確かめられなければ拒否する。
  */
 export async function goalWriteDeniedResolved($: any, e: { tool?: unknown } & Record<string, unknown>): Promise<string | undefined> {
+  const tool = String(e.tool ?? '')
+  if (!FILE_TOOLS.has(tool) && tool !== 'Bash' &&
+      !(tool.startsWith('mcp__') && MCP_WRITE.test(tool.split('__').pop() ?? ''))) return undefined
   const root = await $.session.root()
   const deny = goalWriteDenied(root, e)
   if (deny !== undefined || !FILE_TOOLS.has(String(e.tool ?? ''))) return deny

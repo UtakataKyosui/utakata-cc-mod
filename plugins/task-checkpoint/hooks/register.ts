@@ -2,7 +2,8 @@ import type { Register } from 'claude-code'
 import { clean, goalIndex, readGoal, runGoalCommand, updateGoal, validConditions, type GoalState } from './goal-state'
 import { withAel } from './goal-state/ael'
 import { GOAL_WRITE_TOOLS, goalWriteDeniedResolved } from './goal-state/guard'
-import { goalGate, HOST_LIMIT } from './goal-state/gate'
+import { goalGate, HOST_LIMIT, snapshot } from './goal-state/gate'
+import { reviewScope } from './goal-state/review'
 import {
   type Body,
   type Chosen,
@@ -34,15 +35,17 @@ const TOOL_FULL = `mcp__task-checkpoint__${TOOL}`
 const TOOL_DESCRIPTION = [
   'ゴール・タスク・依存関係・状態・成果物・検証結果・未解決事項をローカルに保存する。',
   'Compaction や再開のあとはこの内容がシステムプロンプトに載る。秘密値や会話の全文は渡さない。',
-  'op: goal / task / artifact / verify / issue / resolve_issue / show / reconcile / conditions / complete。',
+  'op: goal / task / artifact / verify / issue / resolve_issue / show / reconcile / conditions / review_reason / complete。',
   '/goal 使用中はタスク登録後に conditions で必須条件を設定する。再設定には変更理由 reason が必要。verify_run の成功後に task を done にし、最後に complete で全体の証跡を照合する。',
+  'テスト削除や AEL・Lean 仕様変更は review_reason の path と reason を記録し、独立レビューで確認する。',
   'task は id, title, deps, status, note。running にできるのは依存先がすべて done のとき、done にできるのは verify で pass を記録して成果物が変わっていないときだけ。',
 ].join('')
 
 const INPUT_SCHEMA = {
   type: 'object',
   properties: {
-    op: { type: 'string', enum: ['goal', 'task', 'artifact', 'verify', 'issue', 'resolve_issue', 'show', 'reconcile', 'conditions', 'complete'] },
+    op: { type: 'string', enum: ['goal', 'task', 'artifact', 'verify', 'issue', 'resolve_issue', 'show', 'reconcile', 'conditions', 'review_reason', 'complete'] },
+    path: { type: 'string', description: 'review_reason の対象。Git が報告したリポジトリルートからの相対パス' },
     reason: { type: 'string' },
     conditions: { type: 'array', items: {
       type: 'object', required: ['id', 'taskId', 'argv', 'required'],
@@ -201,25 +204,50 @@ function show(l: Loaded): string {
 
 function summary(goal: GoalState) {
   const conditions = goal.conditions.map(c => `${c.id} (${c.taskId}, ${c.required ? '必須' : '任意'})`).join(', ')
-  return `Goal ${goal.id} / ${goal.phase} / 条件 v${goal.conditionRevision}: ${conditions || '未登録'}`
+  const review = goal.review ? `\n独立レビュー ${goal.review.attempts} 回 / ${goal.review.status}: ${goal.review.reason}` : ''
+  const unresolved = goal.review?.unresolved
+  return `Goal ${goal.id} / ${goal.phase} / 条件 v${goal.conditionRevision}: ${conditions || '未登録'}${review}${unresolved && !review.includes(unresolved) ? '\n' + unresolved : ''}`
 }
 
 async function setConditions($: any, raw: unknown, reason: unknown) {
   const goal = await readGoal($)
   if (!goal) return '/goal で目的を設定する'
   if (!validConditions(raw, goal.tasks) || !raw.length) return '条件が不正。タスク登録後、重複のない id, taskId, 秘密値を含まない argv, required を指定する'
-  const conditions = await withAel($, raw.map(({ id, taskId, argv, required }) => ({ id, taskId, argv, required })), raw[0]!.taskId)
+  const conditions = await withAel($, raw.map(({ id, taskId, argv, required }) => ({ id, taskId, argv, required })), raw[0]!.taskId, goal.reviewBase)
   if (!conditions.some(c => c.required)) return '必須条件が必要'
   if (JSON.stringify(conditions) === JSON.stringify(goal.conditions)) return '条件は変更されていない'
-  const note = clean(reason, 300)
+  const note = typeof reason === 'string' ? clean(reason, 300) : ''
   const changed = goal.conditions.length > 0
   if (changed && !note) return '受け入れ条件の変更には reason で理由を記録する'
+  const conditionRevision = goal.conditionRevision + 1
   const saved = await updateGoal($, goal, {
-    conditions, conditionRevision: goal.conditionRevision + 1, phase: 'implementing',
+    conditions, conditionRevision, phase: 'implementing',
     tasks: goal.tasks.map(t => t.status === 'done' ? { ...t, status: 'needs_recheck' } : t),
-    ...(changed ? { review: { fingerprint: '', conditions: JSON.stringify(conditions), status: 'pending' as const, attempts: goal.review?.attempts ?? 0, reason: note } } : {}),
+    ...(changed ? {
+      conditionChanges: [...(goal.conditionChanges ?? []), { revision: conditionRevision, before: goal.conditions, after: conditions, reason: note }],
+      review: { ...goal.review, fingerprint: '', conditions: JSON.stringify(conditions), status: 'pending' as const, attempts: goal.review?.attempts ?? 0, reason: '受け入れ条件が変更された', confirmations: undefined },
+    } : {}),
   })
   return `${summary(saved)}。verify_run で検証する${changed ? '。変更理由の独立レビューが必要' : ''}`
+}
+
+async function recordReviewReason($: any, path: unknown, reason: unknown) {
+  const goal = await readGoal($)
+  if (!goal) return '/goal で目的を設定する'
+  const source = await snapshot($)
+  if (!source) return 'Git の差分を取得できません'
+  const scope = await reviewScope($, goal, source)
+  const note = typeof reason === 'string' ? clean(reason, 300) : ''
+  if (typeof path !== 'string' || !scope.protectedPaths.includes(path) || !note) {
+    return 'review_reason は変更パスと理由が必要: ' + JSON.stringify(scope.protectedPaths)
+  }
+  const paths = goal.reviewReasons?.fingerprint === source.fingerprint ? goal.reviewReasons.paths : {}
+  if (paths[path] === note) return '変更理由は記録済み'
+  await updateGoal($, goal, {
+    phase: 'verifying', reviewReasons: { fingerprint: source.fingerprint, paths: { ...paths, [path]: note } },
+    ...(goal.review ? { review: { ...goal.review, status: 'pending', reason: '変更理由が更新された', confirmations: undefined } } : {}),
+  })
+  return '現在の差分に変更理由を記録した。独立レビューで確認する'
 }
 
 async function complete($: any) {
@@ -242,6 +270,8 @@ async function runTool($: any, rt: Runtime, input: Record<string, any>): Promise
   switch (input.op) {
     case 'conditions':
       return serial(rt, () => setConditions($, input.conditions, input.reason))
+    case 'review_reason':
+      return serial(rt, () => recordReviewReason($, input.path, input.reason))
     case 'complete':
       return serial(rt, () => complete($))
     case 'show':
@@ -261,7 +291,7 @@ async function runTool($: any, rt: Runtime, input: Record<string, any>): Promise
     case 'resolve_issue':
       return commit($, rt, { op: 'resolve_issue', index: Number(input.index) })
     default:
-      return 'op は goal / task / artifact / verify / issue / resolve_issue / show / reconcile / conditions / complete のいずれか'
+      return 'op は goal / task / artifact / verify / issue / resolve_issue / show / reconcile / conditions / review_reason / complete のいずれか'
   }
 }
 

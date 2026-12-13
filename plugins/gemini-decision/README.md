@@ -1,6 +1,6 @@
 # gemini-decision
 
-System One の選択は環境変数 `UTAKATA_ROUTER=gemini`。外部送信にはさらに `UTAKATA_EGRESS=gemini` が必要。秘密らしい入力は送信しない。
+System One の選択は環境変数 `UTAKATA_ROUTER=gemini`。外部送信にはさらに `UTAKATA_EGRESS=gemini` が必要。秘密らしい入力は送信しない。[既存環境の移行手順](../../shared/system-one/README.md)
 
 SubAgent の起動時に、タスクに合う model と effort を Google の Gemini API の決定モデルに判断させて振り分ける。Gemini API の無料枠に収まるよう、1 日と 1 分あたりのリクエスト数を自分で数えて、上限に近づいたら呼び出しを止める。
 
@@ -11,7 +11,7 @@ SubAgent の起動時に、タスクに合う model と effort を Google の Ge
 | 既定の決定モデル | `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` の順 |
 | 通信先 | `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` |
 
-[workers-ai-decision](../workers-ai-decision/README.md) と同じ判断を、Cloudflare のかわりに Gemini API に任せる版。[subagent-router](../subagent-router/README.md) の ollama 版とも同じ役割なので、複数入れた場合は一番外側が先に model を決め、内側は「model が指定済み」として何もしない。
+振り分けを Gemini API に任せる。複数のルーターを導入している環境では `UTAKATA_ROUTER` で選択した系統が動作する。
 
 「Google Decisions API」という名前の API は見つからなかったため、Google の決定モデルには Gemini API (Google AI Studio の無料枠) を使っている。
 
@@ -30,7 +30,7 @@ SubAgent の起動時に、タスクに合う model と effort を Google の Ge
 
 ## 動作
 
-- 失敗 (接続失敗・タイムアウト・廃止されたモデル (404)・不正な応答・混雑) したモデルは、次の 5 回の SubAgent 起動のあいだ試さず、次のモデルへ回す。全モデルが失敗したら振り分けず、元の指定のまま起動する。
+- 失敗 (接続失敗・タイムアウト・廃止されたモデル (404)・不正な応答・混雑) したモデルは、次の 5 回の SubAgent 起動のあいだ試さず、次のモデルへ回す。全モデルが失敗した場合や予算上限に達した場合は [System One の固定ルール](../../shared/system-one/README.md) で起動する。
 - 認証に失敗 (401/403・無効なキー) したら、そのセッションでは以後呼ばない。トーストで知らせる。
 - 応答は構造化出力 (`responseMimeType: application/json` と `responseSchema`) で受け、スキーマ外の値・途中で切れた応答・安全性でブロックされた応答は失敗として扱う。思考の要約は読まない。
 - Agent 呼び出しが model を明示している場合と fork は対象外。

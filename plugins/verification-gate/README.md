@@ -126,6 +126,6 @@ bun run scripts/goal-gate.ts check
 
 ## AEL と機能別検証
 
-`.ael/kcl.mod` がある場合、または環境変数 `UTAKATA_AEL=required` で、Goal の条件登録時に `ael check` を必須にする。Git で追跡済みの設定を削除した場合も検査を継続する。Stack の各層にも必須検査を含める。CI では対象プロジェクトのチェックアウトで同じ `ael check` を実行する。既存の AEL 自動フックと重ねて設定しない。
+`.ael/kcl.mod` がある場合、または環境変数 `UTAKATA_AEL=required` で、Goal の条件登録時に `ael check` を必須にする。Goal の開始時点や Stack の比較元に設定があれば、作業中に削除しても必須検査は残る。Stack と CI は従来の仕様を含む比較元に対して `ael diff --fail-on-breaking` も実行する。仕様を変える場合は差分と理由を独立レビューへ渡す。CI は AEL 0.2.0 の公式バイナリをハッシュ検証して導入し、構造差分を実行結果のサマリーに出す。
 
-Read 時に `ael contract <file>` を提示し、未確認の制約があれば初回の Edit / Write / MultiEdit を保留する。CLI や設定に問題があれば復旧してから再試行する。シェル経由の編集はこの事前フックの対象外。最終判定では差分全体を照合する。機能ごとの検証手順は [project-verify](skills/project-verify/SKILL.md) を参照。
+CLI は AEL 0.2.0 以上を `PATH` に配置する。Claude Code で検査を重複させないため、verification-gate と AEL のネイティブ Claude Code フックは同時に有効にしない。Read 時に `ael contract --json <file>` を取得し、未提示の制約があれば初回の Edit / Write / MultiEdit を保留する。未導入のプロジェクトや制約のないファイルは通常どおり編集できる。必須の CLI を起動できない場合や設定が不完全な場合には、原因を通知して編集を保留する。シェル経由の編集は事前フックの対象外で、最終判定では差分全体を照合する。機能ごとの検証手順は [project-verify](skills/project-verify/SKILL.md) を参照。

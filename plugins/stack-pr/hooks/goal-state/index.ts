@@ -1,4 +1,4 @@
-import { clean, count, goalId, type GoalState, PENDING_REVIEW, validGoal } from './schema'
+import { clean, count, gitOid, goalId, type GoalState, PENDING_REVIEW, validGoal } from './schema'
 export * from './schema'
 
 type Current = { schema: 1; revision: number; id: string | null; history: string[] }
@@ -109,10 +109,18 @@ export async function runGoalCommand($: any, args: string, next: () => Promise<a
     let history = index.history
     if (action === 'start') {
       const id = `g-${(await $.clock.now()).toString(36)}-${revision.toString(36)}`
+      let reviewBase: string | undefined
+      try {
+        const head = await $.process.run(['git', 'rev-parse', '--verify', 'HEAD'], {
+          cwd: await $.session.root(), stdin: '', timeoutMs: 10_000,
+        })
+        if (head.exitCode === 0 && gitOid(head.stdout.trim())) reviewBase = head.stdout.trim()
+      } catch { /* Git 外で開始した Goal も台帳に残す。 */ }
       selected = {
         schema: 1, id, revision: 1, objective: clean(args, 1000), phase: 'planning',
         conditionRevision: 0, conditions: [], tasks: [], issues: [], workspaceTasks: [], layers: [],
         review: { ...PENDING_REVIEW },
+        ...(reviewBase ? { reviewBase } : {}),
       }
       await save($, id, undefined, selected)
       history = [...history, id]
