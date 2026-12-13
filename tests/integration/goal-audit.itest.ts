@@ -225,3 +225,57 @@ test('同じ条件の検証が重なっても、先に始めた実行の成功�
   await Promise.all([slow, runConditions($, current, { id: 'c1' })])
   expect((await goalGate($, current)).results.find(r => r.id === 'c1')?.verdict).toBe('失敗')
 }, 20000)
+
+test('#66 追補: AEL の契約ファイル削除を stage しても必須のまま、条件変更でレビュー回数を戻さない', async () => {
+  const $ = cliHost(root)
+  const { aelRequired } = await import('../../shared/goal-state/ael')
+  put('.ael/kcl.mod', '[package]\n')
+  git('add', '.ael/kcl.mod')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'ael')
+  git('rm', '-q', '.ael/kcl.mod')
+  expect(await aelRequired($)).toBe(true)
+
+  const h = await boot([{ name: 'task-checkpoint', dir: 'task-checkpoint/hooks/register.ts' }], { proc: real })
+  h.engine.session.root = async () => root
+  h.engine.fs = $.fs
+  const { goal } = await runGoalCommand(h.engine, '回数', async () => ({}))
+  await updateGoal(h.engine, goal!, { tasks: [task], conditions: [{ id: 'a', taskId: 't', argv: ['true'], required: true }, { id: 'ael-check', taskId: 't', argv: ['ael', 'check'], required: true }], conditionRevision: 1 })
+  const current = (await readGoal(h.engine))!
+  await updateGoal(h.engine, current, { review: { ...current.review!, status: 'failed', attempts: 3 } })
+  const r = await h.toolCall({ tool: 'mcp__task-checkpoint__checkpoint', op: 'conditions', reason: '条件を足す', conditions: [
+    { id: 'a', taskId: 't', argv: ['true'], required: true }, { id: 'b', taskId: 't', argv: ['true'], required: false },
+    { id: 'ael-check', taskId: 't', argv: ['ael', 'check'], required: true },
+  ] })
+  expect(String(r.result)).toContain('独立レビュー')
+  expect((await readGoal(h.engine))!.review).toMatchObject({ status: 'pending', attempts: 3 })
+})
+
+test('#66 追補: 指摘の場所と内容を伏せ字付きでレビュー結果に残す', async () => {
+  const { finishReview } = await import('../../plugins/change-review/hooks/goal-review')
+  const $ = cliHost(root)
+  const { goal } = await runGoalCommand($, '指摘', async () => ({}))
+  const pending = await updateGoal($, goal!, { tasks: [task], conditions: [{ id: 'ok', taskId: 't', argv: ['true'], required: true }], conditionRevision: 1,
+    review: { status: 'pending', attempts: 1, conditions: '', fingerprint: (await snapshot($))!.fingerprint, reason: '' } })
+  const ready = await updateGoal($, pending, { review: { ...pending.review!, conditions: JSON.stringify(pending.conditions) } })
+  await finishReview($, ready, { verdict: 'fix', problems: [], findings: [
+    { severity: 'major', location: 'src.txt:1', issue: `境界値の扱い password=${'x'.repeat(12)}`, evidence: '本文' },
+  ] }, false, '')
+  const reason = (await readGoal($))!.review!.reason
+  expect(reason).toContain('src.txt:1')
+  expect(reason).toContain('境界値の扱い')
+  expect(reason).not.toContain('x'.repeat(12))
+})
+
+test('#66 追補: Goal を切り替えた後に終わった SubAgent も起動元の予算に記録する', async () => {
+  const h = await boot([{ name: 'execution-budget', dir: 'execution-budget/hooks/register.ts' }], { proc: real })
+  const { goal: a } = await runGoalCommand(h.engine, 'A', async () => ({}))
+  await h.spawn({ subagentType: 'Explore' })
+  await new Promise(r => setTimeout(r, 50))
+  expect((await readGoal(h.engine))!.budget?.agents.map(x => x.id)).toEqual(['a1'])
+  await runGoalCommand(h.engine, 'B', async () => ({}))
+  await h.complete('done', { agentId: 'a1' })
+  await new Promise(r => setTimeout(r, 50))
+  const { readGoalById } = await import('../../shared/goal-state')
+  expect((await readGoalById(h.engine, a!.id))!.budget?.agents[0]).toMatchObject({ id: 'a1', result: 'answer' })
+  expect((await readGoal(h.engine))!.budget?.agents ?? []).toEqual([])
+})

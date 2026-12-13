@@ -53,17 +53,26 @@ async function save($: any, name: string, prev: Current | GoalState | undefined,
   }
 }
 
-let queue: Promise<unknown> = Promise.resolve()
+// 各 Mod は goal-state を同梱するので、モジュールごとの変数ではなく同じプロセス内で共有する待ち行列を使う。
+const shared = globalThis as { [key: symbol]: { queue: Promise<unknown> } | undefined }
+const QUEUE = Symbol.for('utakata-cc-mod.goal-state.queue')
 function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(fn, fn)
-  queue = run.catch(() => undefined)
+  const slot = (shared[QUEUE] ??= { queue: Promise.resolve() })
+  const run = slot.queue.then(fn, fn)
+  slot.queue = run.catch(() => undefined)
   return run
 }
 
+/** 選択中かどうかによらず、ID で Goal を読む。 */
+export async function readGoalById($: any, id: string): Promise<GoalState | undefined> {
+  return (await goalIndex($)).history.includes(id) ? readById($, id) : undefined
+}
+
 type Patch = Partial<Omit<GoalState, 'id' | 'schema' | 'revision' | 'objective'>>
-export function updateGoal($: any, goal: GoalState, patch: Patch): Promise<GoalState> {
+/** inactive なら、選択中でない Goal も ID で読み直して更新する (切替前に起動した SubAgent の記録など)。 */
+export function updateGoal($: any, goal: GoalState, patch: Patch, opts: { inactive?: boolean } = {}): Promise<GoalState> {
   return serial(async () => {
-    const current = await readGoal($)
+    const current = opts.inactive ? await readGoalById($, goal.id) : await readGoal($)
     if (current?.id !== goal.id || current.revision !== goal.revision) throw conflict()
     const next = { ...current, ...patch, revision: current.revision + 1 }
     if (!validGoal(next, current.id)) throw new Error(`Goal 更新内容が不正。${recovery}`)

@@ -217,7 +217,7 @@ async function setConditions($: any, raw: unknown, reason: unknown) {
   const saved = await updateGoal($, goal, {
     conditions, conditionRevision: goal.conditionRevision + 1, phase: 'implementing',
     tasks: goal.tasks.map(t => t.status === 'done' ? { ...t, status: 'needs_recheck' } : t),
-    ...(changed ? { review: { fingerprint: '', conditions: JSON.stringify(conditions), status: 'pending' as const, attempts: 0, reason: note } } : {}),
+    ...(changed ? { review: { fingerprint: '', conditions: JSON.stringify(conditions), status: 'pending' as const, attempts: goal.review?.attempts ?? 0, reason: note } } : {}),
   })
   return `${summary(saved)}。verify_run で検証する${changed ? '。変更理由の独立レビューが必要' : ''}`
 }

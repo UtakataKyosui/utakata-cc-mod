@@ -1,4 +1,4 @@
-import { PENDING_REVIEW, readGoal, updateGoal, type GoalState } from './goal-state'
+import { clean as cleanText, PENDING_REVIEW, readGoal, updateGoal, type GoalState } from './goal-state'
 import { snapshot, readEvidence } from './goal-state/gate'
 import { type Parsed } from './policy'
 import { deletedTests, runHardenedGit } from './reviewer-git'
@@ -39,6 +39,13 @@ export async function beginReview($: any, goal: GoalState) {
   return { goal: updated, prompt }
 }
 
+/** 再開や上限到達後も残作業が分かるよう、指摘の場所と内容を伏せ字・長さ制限付きで残す。 */
+function unresolved(parsed: Parsed) {
+  const items = parsed.findings.slice(0, 5).map(f => `[${f.severity}] ${cleanText(f.location, 80)} ${cleanText(f.issue, 160)}`)
+  const rest = parsed.findings.length - items.length
+  return `未解決指摘 ${parsed.findings.length} 件: ${items.join(' / ')}${rest > 0 ? ` 他 ${rest} 件` : ''}`
+}
+
 /**
  * aborted は、中断や、レビュアーが差分の本文を一度も出力しなかったことを表す。
  * 削除されたテストは、報告 answer がそのパスに触れていなければ合格にしない (#75)。
@@ -55,7 +62,7 @@ export async function finishReview($: any, original: GoalState, parsed: Parsed, 
     ...r, status: clean ? 'passed' : 'failed',
     reason: clean ? '指摘なし' : !same ? 'レビュー中に差分または条件が変更された' :
       aborted ? 'レビュー中断または差分の未確認' :
-      parsed.problems.join('、') || (parsed.findings.length ? '未解決指摘 ' + parsed.findings.length + ' 件' : '') ||
+      parsed.problems.join('、') || (parsed.findings.length ? unresolved(parsed) : '') ||
       (parsed.verdict === 'clean' ? 'テスト削除の確認が報告にない: ' + unchecked.join(', ') : '要修正'),
   } })
 }

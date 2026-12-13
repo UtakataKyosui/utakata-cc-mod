@@ -95,7 +95,9 @@ const matches = (goal: GoalState, c: Condition, e: Evidence) =>
   e.conditionRevision === goal.conditionRevision && JSON.stringify(e.argv) === JSON.stringify(c.argv)
 
 // 同じプロセス内の保存を直列化する。別プロセスとの間は、保存直前の読み直しで取りこぼしを狭める。
-const queues = new Map<string, Promise<unknown>>()
+const QUEUES = Symbol.for('utakata-cc-mod.goal-state.evidence-queues')
+const queues: Map<string, Promise<unknown>> =
+  ((globalThis as { [key: symbol]: Map<string, Promise<unknown>> | undefined })[QUEUES] ??= new Map())
 function locked<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const run = (queues.get(key) ?? Promise.resolve()).then(fn, fn)
   queues.set(key, run.catch(() => undefined))

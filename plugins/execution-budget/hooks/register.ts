@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { readGoal, runGoalCommand, updateGoal, type GoalState } from './goal-state'
+import { goalIndex, readGoal, readGoalById, runGoalCommand, updateGoal, type GoalState } from './goal-state'
 import {
   type Config,
   type Goal,
@@ -46,6 +46,16 @@ async function load($: any): Promise<{ goal: Goal; state?: GoalState }> {
   const goal = newGoal(sessionId, await $.clock.now())
   await $.store.set(GOAL_KEY, goal)
   return { goal }
+}
+
+/** agentId を起動した Goal を、新しい履歴から順に探す。 */
+async function originOf($: any, agentId: string): Promise<GoalState | undefined> {
+  const { history } = await goalIndex($)
+  for (const id of [...history].reverse().slice(0, 20)) {
+    const g = await readGoalById($, id).catch(() => undefined)
+    if (g?.budget?.agents.some(a => a.id === agentId)) return g
+  }
+  return undefined
 }
 
 async function save($: any, cfg: Config, goal: Goal, state?: GoalState) {
@@ -202,7 +212,15 @@ export const register: Register = (on, options) => {
     if (e.usage === undefined && e.agentId === undefined) return r
     await locked(async () => {
       let { goal, state } = await load($)
-      if (e.agentId !== undefined && !goal.agents.some(a => a.id === e.agentId)) return
+      let inactive = false
+      if (e.agentId !== undefined && !goal.agents.some(a => a.id === e.agentId)) {
+        // Goal を切り替えた後に終わった SubAgent も、起動元の Goal の予算に記録する。
+        const origin = await originOf($, e.agentId)
+        if (!origin?.budget) return
+        goal = origin.budget
+        state = origin
+        inactive = true
+      }
       if (e.usage !== undefined) {
         goal = { ...goal, usage: addUsage(goal.usage, e.usage) }
         await log($, cfg, { kind: 'usage', agentId: e.agentId, model: e.usage.model, input: e.usage.input_tokens, output: e.usage.output_tokens })
@@ -211,7 +229,8 @@ export const register: Register = (on, options) => {
         goal = recordEnd(goal, e.agentId, e.reason)
         await log($, cfg, { kind: 'turn', agentId: e.agentId, reason: e.reason })
       }
-      await save($, cfg, goal, state)
+      if (inactive) await updateGoal($, state!, { budget: goal }, { inactive: true })
+      else await save($, cfg, goal, state)
     }).catch(err => $.ui.toast(failure(err)))
     return r
   })
