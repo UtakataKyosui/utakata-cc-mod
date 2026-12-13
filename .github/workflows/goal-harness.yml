@@ -1,0 +1,27 @@
+name: Goal harness
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun scripts/sync-goal-state.ts --check
+      - run: bun scripts/sync-system-one.ts --check
+      - run: bun run test:shared
+      - run: bun run test:integration
+      - name: Check design contracts when configured
+        if: hashFiles('.ael/kcl.mod') != ''
+        run: |
+          if ! command -v ael >/dev/null; then
+            echo '::error::.ael/kcl.mod があるが ael CLI が入っていない。導入手順をこの workflow に追加する。'
+            exit 1
+          fi
+          ael check

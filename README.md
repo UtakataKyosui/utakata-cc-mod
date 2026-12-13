@@ -18,7 +18,7 @@ Claude Modのフックを実行できるClaude Code環境が必要。
 | プラグイン | 役割 |
 |---|---|
 | [goal-orchestrator](plugins/goal-orchestrator/README.md) | /goal の内容をタスク分解・TODO化・実行順序付けし、各タスクを SubAgent に委譲させる |
-| [auto-compact](plugins/auto-compact/README.md) | ターン終了時の使用率・ターン数やキャッシュ失効を見て自動で Compaction し、要約をテキストに保存する。終了前の Issue 化・ドキュメント化を Agent に義務づける |
+| [auto-compact](plugins/auto-compact/README.md) | ターン終了時の使用率・ターン数やキャッシュ失効を見て自動で Compaction し、要約をテキストに保存する。引き継ぎ規則を与え、Issue 化と commit は明示依頼時に限る |
 | [subagent-router](plugins/subagent-router/README.md) | SubAgent の起動時に、model と effort を ollama の決定モデル (nimble) に判断させて振り分ける |
 | [workers-ai-decision](plugins/workers-ai-decision/README.md) | SubAgent の model と effort の判断を、Cloudflare Workers AI の決定モデルに無料枠 (10,000 Neurons/日) の範囲で任せる。使用量を数え、上限に近づくと呼び出しを止める。/workers-ai-decision で使用量を表示 |
 | [gemini-decision](plugins/gemini-decision/README.md) | SubAgent の model と effort の判断を、Gemini API の決定モデルに無料枠の範囲で任せる。1 日と 1 分あたりのリクエスト数を数え、上限に近づくと呼び出しを止める。/gemini-decision で使用量を表示 |

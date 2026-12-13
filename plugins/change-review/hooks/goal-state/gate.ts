@@ -23,6 +23,9 @@ const fields = (s: string) => {
   return s.split('\0').slice(0, -1)
 }
 
+// 仕様と、その実装との対応表。ignore されていても検証結果はこれらに依存する。
+const SPEC_FILES = ['.ael', '.claude/lean-spec.json', '.claude/lean-diff.json']
+
 /** 大きなバイナリの差分本文は取得せず、パス、モード、削除、実ファイルの Git オブジェクト ID を比較する。 */
 export async function snapshot($: any): Promise<Snapshot | null> {
   try {
@@ -37,7 +40,7 @@ export async function snapshot($: any): Promise<Snapshot | null> {
     }
     const others = fields(await git($, ['ls-files', '--others', '--exclude-standard', '-z']))
     // AEL と Lean の設定がローカル専用でも、結果はその内容に依存する。
-    const localSpecs = fields(await git($, ['ls-files', '--others', '-z', '--', '.ael', '.claude/lean-spec.json']))
+    const localSpecs = fields(await git($, ['ls-files', '--others', '-z', '--', ...SPEC_FILES]))
     for (const path of new Set([...others, ...localSpecs])) {
       changes.push({ path, meta: '?' })
     }
@@ -48,9 +51,9 @@ export async function snapshot($: any): Promise<Snapshot | null> {
       if (hashes.length !== files.length) return null
       files.forEach((c, i) => { c.hash = oid(hashes[i]!) })
     }
-    const specs = fields(await git($, ['ls-tree', '-rz', 'HEAD', '--', '.ael', '.claude/lean-spec.json']))
+    const specs = fields(await git($, ['ls-tree', '-rz', 'HEAD', '--', ...SPEC_FILES]))
     const lean = fields(await git($, ['ls-files', '--stage', '-z', '--', '*.lean', 'lean-toolchain', 'lakefile.toml']))
-    const changedSpecs = changes.filter(c => /(^|\/)(\.ael\/|\.claude\/lean-spec\.json$|lean-toolchain$|lakefile\.toml$)|\.lean$/.test(c.path))
+    const changedSpecs = changes.filter(c => /(^|\/)(\.ael\/|\.claude\/lean-(?:spec|diff)\.json$|lean-toolchain$|lakefile\.toml$)|\.lean$/.test(c.path))
     const digest = async (data: unknown) => oid(await git($, ['hash-object', '--stdin'], JSON.stringify(data)))
     const staged = fields(await git($, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z', 'HEAD', '--']))
     const codeHash = await digest([head, staged, changes])

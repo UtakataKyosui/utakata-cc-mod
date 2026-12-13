@@ -2,7 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "auto-compact",
   "version": "0.1.0",
-  "description": "ターン終了時のコンテキスト使用率・ターン数、またはプロンプトキャッシュの失効を見て自動で Compaction し、要約をテキストに保存する。終了前の Issue 化・ドキュメント化を Agent に義務づけ、会話には何をやったか・何ができたか・次に何をやるかだけを残す",
+  "description": "ターン終了時のコンテキスト使用率・ターン数、またはプロンプトキャッシュの失効を見て自動で Compaction し、要約をテキストに保存する。Agent に引き継ぎ規則を与え、会話には何をやったか・何ができたか・次に何をやるかだけを残す。Issue 化と commit は明示的に依頼されたときに限る",
   "author": {
     "name": "UtakataKyosui"
   },
@@ -31,7 +31,7 @@
     "handoff": {
       "type": "string",
       "title": "Handoff 規則",
-      "description": "on は、ターン終了前の Issue 化・ドキュメント化・commit と、最終回答末尾の Handoff ブロックを Agent に義務づけ、要約も Done / Result / Next / Refs に絞る。off は従来の要約指示のまま",
+      "description": "on は、許可された作業の記録と、最終回答末尾の Handoff ブロックを Agent に義務づけ、要約も Done / Result / Next / Refs に絞る。off は従来の要約指示のまま",
       "options": [
         "on",
         "off"
