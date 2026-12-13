@@ -94,18 +94,46 @@ const matches = (goal: GoalState, c: Condition, e: Evidence) =>
   e.goalId === goal.id && e.taskId === c.taskId && e.conditionId === c.id &&
   e.conditionRevision === goal.conditionRevision && JSON.stringify(e.argv) === JSON.stringify(c.argv)
 
-/** 以前の成功を実行前に無効化する。中断や保存失敗を成功として扱わない。 */
+// 同じプロセス内の保存を直列化する。別プロセスとの間は、保存直前の読み直しで取りこぼしを狭める。
+const QUEUES = Symbol.for('utakata-cc-mod.goal-state.evidence-queues')
+const queues: Map<string, Promise<unknown>> =
+  ((globalThis as { [key: symbol]: Map<string, Promise<unknown>> | undefined })[QUEUES] ??= new Map())
+function locked<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (queues.get(key) ?? Promise.resolve()).then(fn, fn)
+  queues.set(key, run.catch(() => undefined))
+  return run
+}
+
+/**
+ * 以前の成功を実行前に無効化する。中断や保存失敗を成功として扱わない。
+ * 保存のたびにファイルを読み直し、この呼び出しが扱う条件の記録だけを置き換える。
+ * 並行して実行された別の条件の失敗を、開始時に読んだ古い成功で上書きしない (#73)。
+ */
 export async function runConditions($: any, goal: GoalState, opts: { id?: string; baseline?: boolean; timeoutMs?: number } = {}) {
   const targets = goal.conditions.filter(c => opts.id === undefined || c.id === opts.id)
   if (!targets.length) throw new Error('検証条件が未登録です。checkpoint で条件を登録してください')
   const path = await evidencePath($, goal)
-  const runs = (await readEvidence($, goal)).filter(e =>
-    goal.conditions.some(c => matches(goal, c, e)) && (!targets.some(c => c.id === e.conditionId) || (e.baseline && !opts.baseline)))
-  const save = async () => {
+  // 同じ Goal の検証は 1 回ずつ実行する。先に始めた実行の成功が、後の実行の失敗を上書きしないようにする。
+  return locked(`run:${path}`, () => runTargets($, goal, opts, targets, path))
+}
+
+async function runTargets($: any, goal: GoalState, opts: { baseline?: boolean; timeoutMs?: number }, targets: Condition[], path: string) {
+  const owned = (e: Evidence) => targets.some(c => c.id === e.conditionId) && (!e.baseline || opts.baseline === true)
+  const mine: Evidence[] = []
+  let runs: Evidence[] = []
+  // 実行の世代。後から始まった実行 (別プロセスを含む) の記録は、この実行の古い結果で置き換えない。
+  const generation = new Date(await $.clock.now()).toISOString()
+  const key = (e: Evidence) => `${e.conditionId}|${e.baseline}|${e.startedAt}`
+  const newer = (e: Evidence) => owned(e) && e.startedAt > generation && !mine.some(m => key(m) === key(e))
+  const save = () => locked(path, async () => {
+    const current = (await readEvidence($, goal)).filter(e => goal.conditions.some(c => matches(goal, c, e)))
+    const kept = current.filter(e => !owned(e) || newer(e))
+    const superseded = (m: Evidence) => kept.some(e => newer(e) && e.conditionId === m.conditionId && e.baseline === m.baseline)
+    runs = [...kept, ...mine.filter(m => !superseded(m))]
     const text = JSON.stringify({ schema: 1, runs })
     await $.fs.write(path, text)
     if (await $.fs.read(path) !== text) throw new Error('検証記録を保存できません。再実行してください')
-  }
+  })
   await save()
   const timeoutMs = opts.timeoutMs ?? 300_000
   for (const c of targets) {
@@ -124,7 +152,7 @@ export async function runConditions($: any, goal: GoalState, opts: { id?: string
     if (end - start >= timeoutMs) outcome = 'timeout'
     const after = await snapshot($)
     if (outcome === 'passed' && before && after && before.fingerprint !== after.fingerprint) outcome = 'changed'
-    runs.push({
+    mine.push({
       goalId: goal.id, taskId: c.taskId, conditionId: c.id, conditionRevision: goal.conditionRevision, argv: c.argv,
       baseline: opts.baseline === true, startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString(),
       outcome, exitCode, codeHash: before && after ? after.codeHash : null, specHash: before && after ? after.specHash : null,

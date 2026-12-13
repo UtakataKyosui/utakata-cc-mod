@@ -1,5 +1,5 @@
 import { requireReview, beginReview, finishReview } from './goal-review'
-import type { GoalState } from './goal-state'
+import { readGoal, updateGoal, type GoalState } from './goal-state'
 import type { Register } from 'claude-code'
 import {
   REVIEWER,
@@ -36,6 +36,8 @@ import {
   precheckTool,
 } from './policy'
 import { type LlmTransport, callLocalLlm, createLlmState, readLlmConfig } from './local-llm'
+import { GOAL_WRITE_TOOLS, goalWriteDeniedResolved } from './goal-state/guard'
+import { filterKeys, hardenedGit, hasChanges, parseReviewerGit, showsChanges } from './reviewer-git'
 
 const transport = ($: any): LlmTransport => ({
   fetch: (url, init) => $.http.fetch(url, init),
@@ -52,6 +54,10 @@ export const register: Register = (on, options) => {
   const reviewers = new Set<string>()
   const tickets = new Map<string, GoalState>()
   const inspected = new Set<string>()
+  on('tool.call', { tool: GOAL_WRITE_TOOLS }, async ($, e, next) => {
+    const deny = await goalWriteDeniedResolved($, e as unknown as Record<string, unknown>)
+    return deny === undefined ? next(e) : { deny }
+  })
   on('prompt.submit', async ($, e, next) => {
     const goal = await requireReview($).catch(() => undefined)
     if (!goal || goal.phase === 'done') return next(e)
@@ -78,6 +84,12 @@ export const register: Register = (on, options) => {
     if (/^\s*reset\s*$/i.test(e.args)) {
       state = initialState()
       pre = initialPrecheck()
+      // Goal のレビュー回数も数え直す。状態 (合否) はそのまま残す。
+      const goal = await readGoal($).catch(() => undefined)
+      if (goal && goal.phase !== 'done' && goal.review && goal.review.attempts > 0) {
+        const saved = await updateGoal($, goal, { review: { ...goal.review, attempts: 0 } }).then(() => true, () => false)
+        if (!saved) return { text: 'change-review: Goal のレビュー回数を保存できなかった。状態を確認して再実行する' }
+      }
       return { text: 'change-review: レビュー回数を数え直した' }
     }
     const diff = await $.process.run(['git', 'diff', '--shortstat', 'HEAD']).catch(() => undefined)
@@ -160,7 +172,7 @@ export const register: Register = (on, options) => {
     const ticket = tickets.get(e.agentId)
     if (ticket) {
       tickets.delete(e.agentId)
-      await finishReview($, ticket, parsed, !inspected.delete(e.agentId) || e.isAborted || e.reason !== 'answer')
+      await finishReview($, ticket, parsed, !inspected.delete(e.agentId) || e.isAborted || e.reason !== 'answer', e.answer)
     }
     state = { ...state, severe: parsed.problems.length > 0 ? undefined : parsed.findings.filter(severe).length }
     const note = reportNote(parsed)
@@ -171,12 +183,16 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined || !reviewers.has(e.agentId)) return next(e)
     const tool = e.tool as string
     if (tickets.has(e.agentId)) {
-      const command = (e as unknown as { command?: string }).command
-      const git = tool === 'Bash' && typeof command === 'string' &&
-        /^git (?:diff|show|status|log)(?: (?:HEAD(?:~[0-9]+)?|[a-f0-9]{7,64}|--(?:staged|cached|stat|name-only|oneline|short|no-ext-diff|no-textconv)))*$/.test(command)
+      const git = tool === 'Bash' ? parseReviewerGit((e as unknown as { command?: unknown }).command) : undefined
       if (!git && !['Read', 'Grep', 'Glob'].includes(tool)) return { deny: 'Goal レビューは読み取り専用です。' }
-      const done = await next(e)
-      if (!done.deny && (git || tool === 'Read')) inspected.add(e.agentId)
+      let call = e
+      if (git) {
+        const command = hardenedGit(git, (await filterKeys($)) ?? ['?'])
+        if (command === undefined) return { deny: 'git の filter 設定を確認できないため、Goal レビューでは git を実行できません。' }
+        call = { ...e, command } as typeof e
+      }
+      const done = await next(call)
+      if (!done.deny && git && showsChanges(git) && await hasChanges($, git)) inspected.add(e.agentId)
       return done
     }
     if (tool === 'Write' || tool === 'Edit' || tool === 'NotebookEdit') {
