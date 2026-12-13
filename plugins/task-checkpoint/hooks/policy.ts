@@ -1,28 +1,7 @@
 export const SCHEMA = 1
 
-export const STATUSES = ['pending', 'running', 'blocked', 'failed', 'needs_recheck', 'done'] as const
-export type Status = (typeof STATUSES)[number]
-
-export type Artifact = { path: string }
-export type Verification = {
-  command: string
-  result: 'pass' | 'fail'
-  at: string
-  rev?: string
-  /** 検証時点のファイル指紋。照合で現在の指紋と比べる */
-  sealed: Record<string, string>
-}
-export type Task = {
-  id: string
-  title: string
-  status: Status
-  deps: string[]
-  artifacts: Artifact[]
-  verification?: Verification
-  note: string
-  updatedAt: string
-  interruptedAt?: string
-}
+import { clean, STATUSES, type Status, type Task, type Verification } from './goal-state/schema'
+export { clean, redact, STATUSES, type Status, type Task, type Verification, type Artifact } from './goal-state/schema'
 export type Body = { goal: string; tasks: Task[]; issues: string[] }
 
 export type Config = { saveDir: string; maxPromptTasks: number }
@@ -46,31 +25,6 @@ const MAX_TASKS = 100
 const MAX_ARTIFACTS = 20
 const MAX_ISSUES = 20
 
-const SECRET_PATTERNS: readonly RegExp[] = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*/g,
-  /\b[A-Fa-f0-9]{40,}\b/g,
-  /[A-Za-z0-9+/]{40,}={0,2}/g,
-]
-const KEY_VALUE = /((?:password|passwd|secret|token|api[_-]?key|apikey|authorization|credential)s?["']?\s*[:=]\s*)(["']?)[^\s"',;]+/gi
-
-export const redact = (text: string) => {
-  let out = text
-  for (const p of SECRET_PATTERNS) out = out.replace(p, '[REDACTED]')
-  return out.replace(KEY_VALUE, '$1$2[REDACTED]')
-}
-
-/** 秘密値を伏せ、改行を潰して上限で切る。会話全文の丸ごと保存を避ける */
-export const clean = (text: unknown, max: number) => {
-  const flat = redact(String(text ?? '')).replace(/\s+/g, ' ').trim()
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat
-}
 
 const SECRET_PATH = /(^|\/)(\.env(\..*)?|.*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)|credentials(\.json)?|\.npmrc|\.netrc)$/i
 
@@ -227,7 +181,7 @@ export const completionBlocker = (task: Task, observed: Observed): string | unde
   return undefined
 }
 
-const ID = /^[A-Za-z0-9_.-]{1,40}$/
+const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/
 
 const hasCycle = (tasks: readonly Task[], id: string, deps: readonly string[]) => {
   const depsOf = (x: string) => (x === id ? deps : (tasks.find(t => t.id === x)?.deps ?? []))
@@ -324,7 +278,7 @@ const replaceTask = (body: Body, task: Task, message: string): Applied => ({
 })
 
 const applyTask = (body: Body, op: Extract<Op, { op: 'task' }>, ctx: Ctx): Applied => {
-  if (!ID.test(op.id)) return fail('タスク ID は英数字と _ . - の 40 文字まで')
+  if (!ID.test(op.id)) return fail('タスク ID は先頭が英数字で、英数字と _ . - の 40 文字まで')
   const prev = body.tasks.find(t => t.id === op.id)
   if (prev === undefined && body.tasks.length >= MAX_TASKS) return fail(`タスクは ${MAX_TASKS} 件まで`)
   const deps = op.deps ?? prev?.deps ?? []

@@ -98,3 +98,11 @@ ollama へ送る入力は差分を含むため、送信は trust-boundary の対
 
 [プラグイン一覧へ戻る](../../README.md)
 
+
+## Goal の独立レビュー
+
+Goal が有効なプロンプトではレビューを必須にする。差分、条件、検証結果と仕様変更理由を確認し、指摘がない場合のみ完了を許可する。実行中断、未解決指摘、形式不備、レビュー中またはレビュー後の差分・条件変更は再確認が必要。回数は Goal に保存する。単独利用時の省略基準と reset は Goal の必須判定を免除しない。モデルによるレビューは形式証明ではない。
+
+Goal は作成時からレビュー待ちで始まり、レビュー欄が無い Goal もレビュー未実施として完了を保留する。change-review を入れていない構成では Goal を完了できない。
+
+Goal レビュー中のレビュアーが使える Bash は `git diff`・`git show`・`git status`・`git log` だけで、plugin が `--no-pager --no-optional-locks`、`--no-ext-diff --no-textconv`、`core.fsmonitor`・`core.hooksPath`・`diff.external`・`log.showSignature` と設定済み filter ドライバーの無効化を付けた形に書き換えて実行する。リポジトリの設定に外部コマンドがあっても動かさない。差分を確認したとみなすのは `git diff` か `git show` で本文を出力したときだけで、`git status`・`git log`・`--stat`・`--name-only`・Read だけでは「指摘なし」でも合格にしない。作業ツリーで削除されたテストファイルは依頼に一覧で載せ、報告がそれぞれのパスに触れていなければ合格にしない。コミット済みの削除は対象外。

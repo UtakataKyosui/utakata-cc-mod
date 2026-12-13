@@ -7,37 +7,8 @@ export type Config = {
   recordDescriptions: boolean
 }
 
-export type Limit = 'time' | 'concurrent' | 'spawns' | 'retries'
-export type GoalStatus = 'running' | 'limit' | 'stopped'
-
-export type AgentRec = { id: string; type: string; model?: string; startedAt: number; result?: string; description?: string }
-export type DeniedRec = { at: number; type: string; limit: Limit | 'stopped'; description?: string }
-
-export type Usage = {
-  turns: number
-  input: number
-  output: number
-  cacheRead: number
-  cacheWrite: number
-  byModel: Record<string, { input: number; output: number }>
-}
-
-export type Goal = {
-  id: string
-  sessionId: string
-  startedAt: number
-  status: GoalStatus
-  haltReason?: Limit
-  haltedAt?: number
-  // 再開時の基準点。上限は基準点からの増分で判定する
-  base: { at: number; spawns: number; retries: number }
-  spawns: number
-  retries: number
-  seen: Record<string, number>
-  agents: AgentRec[]
-  denied: DeniedRec[]
-  usage: Usage
-}
+import type { Budget as Goal, Limit, Usage, DeniedRec } from './goal-state/schema'
+export type { Budget as Goal, Limit, GoalStatus, AgentRec, DeniedRec, Usage } from './goal-state/schema'
 
 const DAY_MS = 86_400_000
 const KEEP_AGENTS = 50

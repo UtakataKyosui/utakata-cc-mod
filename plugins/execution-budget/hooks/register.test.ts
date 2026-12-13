@@ -100,6 +100,15 @@ test('コマンドの解釈', () => {
 const setup = ($: any, on: any, agents: { status: string }[], store: Record<string, unknown> = {}) => {
   mock.clock(on)
   mock.store(on, store)
+  const files: Record<string, string> = {}
+  on('session.root', () => ({ value: '/p' }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path in files }))
+  on('fs.read', (_: unknown, e: { path: string }) => ({ value: files[e.path] }))
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => {
+    files[e.path] = e.text
+    return { value: undefined }
+  })
+  on('command.run', { command: 'goal' }, () => ({ text: 'ok' }))
   on('session.id', () => ({ value: 'sess' }))
   on('agent.list', () => ({ value: agents }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1, percent: 0 }, rateLimits: [] } }))
@@ -110,12 +119,33 @@ const setup = ($: any, on: any, agents: { status: string }[], store: Record<stri
   on('turn.complete', (_$: unknown, e: { answer: string }) => ({ text: e.answer }))
   on('command.register', () => ({ value: undefined }))
   on('session.start', (_$: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  return files
 }
 
 const budget = async ($: any, args = '') => (await $.command.run({ command: 'budget', args })).text as string
 
 const spawnCall = ($: any, description = 'd', prompt = 'SECRET-PROMPT') =>
   $.agent.spawn({ prompt, description, subagentType: 'Explore' })
+
+test('Goal ごとに予算を保持し、clear 後に同じ ID を再開できる', { options: { maxSpawns: 1 } }, async ($, on) => {
+  const files = setup($, on, [])
+  const goal = (args: string) => $.command.run({ command: 'goal', args })
+  await goal('A')
+  const id = JSON.parse(files['/p/.claude/goals/current.json']!).id
+  expect((await spawnCall($)).agentId).toBe('a1')
+  expect((await spawnCall($)).deny).toContain('上限')
+  await goal('B')
+  expect((await spawnCall($)).agentId).toBe('a2')
+  await goal('clear')
+  expect(await budget($)).toContain('累計: 起動 0 回')
+  await goal(`resume ${id}`)
+  expect(await budget($)).toContain('停止中')
+  await budget($, 'resume')
+  expect((await spawnCall($)).agentId).toBe('a3')
+  expect(JSON.stringify(files)).not.toContain('SECRET-PROMPT')
+  files[`/p/.claude/goals/${id}.json`] = '{'
+  expect((await spawnCall($)).deny).toContain('破損')
+})
 
 test('起動総数の上限で拒否し、本文を保存しない', { options: { maxSpawns: 2, maxRetries: 0 } }, async ($, on) => {
   setup($, on, [])

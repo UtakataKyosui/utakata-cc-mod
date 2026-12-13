@@ -43,10 +43,21 @@ test('条件の検証と設定の丸め', () => {
 type Script = (argv: readonly string[]) => { exitCode: number; stdout?: string; stderr?: string } | 'hang'
 
 const setup = (on: any, script: Script) => {
-  const state = { tree: 'clean', toasts: [] as string[], logs: [] as string[], clock: undefined as any }
+  const files = new Map<string, string>()
+  const state = { tree: 'clean', toasts: [] as string[], logs: [] as string[], clock: undefined as any, files }
   const kv = new Map<string, unknown>()
   const clock = mock.clock(on)
   on('session.root', () => ({ value: '/proj' }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: files.has(e.path) }))
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    if (!files.has(e.path)) throw new Error('ENOENT')
+    return { value: files.get(e.path) }
+  })
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => {
+    files.set(e.path, e.text)
+    return { value: undefined }
+  })
+  on('env.get', () => ({ value: undefined }))
   on('store.get', (_$: unknown, e: { key: string }) => ({ value: kv.get(e.key) }))
   on('store.set', (_$: unknown, e: { key: string; value: unknown }) => {
     kv.set(e.key, JSON.parse(JSON.stringify(e.value)))
@@ -56,6 +67,7 @@ const setup = (on: any, script: Script) => {
     if (e.argv[0] === 'git') {
       const sub = e.argv[1]
       const out = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '' } })
+      if (sub === 'hash-object' || e.argv[2] === '--verify') return out(state.tree === 'clean' ? 'a'.repeat(40) : 'b'.repeat(40))
       if (sub === 'rev-parse') return out(e.argv[2] === 'HEAD' ? 'abc' : 'true')
       if (sub === 'status') return out(state.tree)
       return out('')
@@ -80,6 +92,31 @@ const setup = (on: any, script: Script) => {
 const call = ($: any, tool: string, input: object = {}) => $.tool.call({ tool, ...input })
 const define = ($: any, timeout_sec = 10) =>
   call($, DEFINE, { conditions: [{ id: 'unit', description: '単体テストが通る', command: ['npm', 'test'], timeout_sec }] })
+
+test('Goal: checkpoint の条件だけを実行し、再変更時は完了保留とホストの制約を示す', async ($: any, on: any) => {
+  const s = setup(on, () => ({ exitCode: 0, stdout: 'private data' }))
+  const dir = '/proj/.claude/goals'
+  const id = 'g-a-1'
+  s.files.set(dir + '/current.json', JSON.stringify({ schema: 1, revision: 1, id, history: [id] }))
+  s.files.set(dir + '/' + id + '.json', JSON.stringify({
+    schema: 1, id, revision: 1, phase: 'verifying', objective: 'test', conditionRevision: 1,
+    tasks: [{ id: 't', title: 'task', deps: [], status: 'done', artifacts: [], note: '', updatedAt: '' }],
+    conditions: [{ id: 'unit', taskId: 't', argv: ['npm', 'test'], required: true }],
+    workspaceTasks: [], layers: [], issues: [],
+  }))
+  expect((await define($)).deny).toContain('checkpoint')
+  expect((await call($, STATUS)).result).toContain('未実行')
+  // review 欄の無い Goal は、条件が成功してもレビュー未実施として完了を保留する (#72)
+  const ran = (await call($, RUN)).result
+  expect(ran).toContain('unit (必須): 成功')
+  expect(ran).toContain('完了保留')
+  expect(ran).toContain('独立レビュー未実施')
+  expect(s.files.get(dir + '/' + id + '.verification.json')).not.toContain('private data')
+  s.tree = 'dirty'
+  expect((await call($, STATUS)).result).toContain('再変更')
+  await $.turn.complete({ answer: '完了', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
+  expect(s.toasts.join()).toContain('回答を止められません')
+})
 
 test('成功: 実行後は成功と判定され、変更状態が記録される', async ($: any, on: any) => {
   setup(on, () => ({ exitCode: 0, stdout: 'ok' }))

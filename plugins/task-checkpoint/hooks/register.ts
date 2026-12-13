@@ -1,4 +1,8 @@
 import type { Register } from 'claude-code'
+import { clean, goalIndex, readGoal, runGoalCommand, updateGoal, validConditions, type GoalState } from './goal-state'
+import { withAel } from './goal-state/ael'
+import { GOAL_WRITE_TOOLS, goalWriteDeniedResolved } from './goal-state/guard'
+import { goalGate, HOST_LIMIT } from './goal-state/gate'
 import {
   type Body,
   type Chosen,
@@ -30,14 +34,20 @@ const TOOL_FULL = `mcp__task-checkpoint__${TOOL}`
 const TOOL_DESCRIPTION = [
   'ゴール・タスク・依存関係・状態・成果物・検証結果・未解決事項をローカルに保存する。',
   'Compaction や再開のあとはこの内容がシステムプロンプトに載る。秘密値や会話の全文は渡さない。',
-  'op: goal / task / artifact / verify / issue / resolve_issue / show / reconcile。',
+  'op: goal / task / artifact / verify / issue / resolve_issue / show / reconcile / conditions / complete。',
+  '/goal 使用中はタスク登録後に conditions で必須条件を設定する。再設定には変更理由 reason が必要。verify_run の成功後に task を done にし、最後に complete で全体の証跡を照合する。',
   'task は id, title, deps, status, note。running にできるのは依存先がすべて done のとき、done にできるのは verify で pass を記録して成果物が変わっていないときだけ。',
 ].join('')
 
 const INPUT_SCHEMA = {
   type: 'object',
   properties: {
-    op: { type: 'string', enum: ['goal', 'task', 'artifact', 'verify', 'issue', 'resolve_issue', 'show', 'reconcile'] },
+    op: { type: 'string', enum: ['goal', 'task', 'artifact', 'verify', 'issue', 'resolve_issue', 'show', 'reconcile', 'conditions', 'complete'] },
+    reason: { type: 'string' },
+    conditions: { type: 'array', items: {
+      type: 'object', required: ['id', 'taskId', 'argv', 'required'],
+      properties: { id: { type: 'string' }, taskId: { type: 'string' }, argv: { type: 'array', items: { type: 'string' } }, required: { type: 'boolean' } },
+    } },
     goal: { type: 'string' },
     id: { type: 'string' },
     title: { type: 'string' },
@@ -53,7 +63,7 @@ const INPUT_SCHEMA = {
   required: ['op'],
 }
 
-type Loaded = { chosen: Chosen; body: Body; findings: Finding[] }
+type Loaded = { chosen: Chosen; body: Body; findings: Finding[]; goal?: GoalState }
 type Runtime = { cfg: Config; cache: Loaded | undefined; queue: Promise<unknown> }
 
 // 操作を直列にして、読み書きの競合で保存内容を壊さない
@@ -112,35 +122,69 @@ async function write($: any, rt: Runtime, chosen: Chosen, body: Body): Promise<C
   return { ...chosen, body, seq, slot, issues: chosen.issues.filter(i => i.slot !== slot) }
 }
 
+// /goal の台帳は共通状態にだけ保存する。未設定時は従来の二面保存を使う。
+async function current($: any, rt: Runtime): Promise<Loaded> {
+  const goal = await readGoal($)
+  if (!goal) {
+    const chosen = await read($, rt)
+    return { chosen, body: chosen.body ?? emptyBody(), findings: [] }
+  }
+  const body = { goal: goal.objective, tasks: goal.tasks, issues: goal.issues }
+  return { chosen: { ...choose([]), seq: goal.revision, body }, body, findings: [], goal }
+}
+
+async function persist($: any, rt: Runtime, cur: Loaded, body: Body) {
+  if (cur.goal) {
+    cur.goal = await updateGoal($, cur.goal, { tasks: body.tasks, issues: body.issues, phase: 'implementing' })
+    cur.chosen.seq = cur.goal.revision
+  } else {
+    cur.chosen = await write($, rt, cur.chosen, body)
+  }
+  cur.body = body
+  rt.cache = cur
+}
+
 // 保存内容を読み、中断を再確認へ戻し、実ファイルと照合して、変化があれば保存する
 function recover($: any, rt: Runtime): Promise<Loaded> {
   return serial(rt, async () => {
-    let chosen = await read($, rt)
-    const restored = restoreInterrupted(chosen.body ?? emptyBody(), await nowIso($))
+    const cur = await current($, rt)
+    const restored = restoreInterrupted(cur.body, await nowIso($))
     const observed = await observe($, pathsOf(restored, { op: 'reset' }))
     const rec = reconcile(restored, observed, await revision($), await nowIso($))
-    if (chosen.body !== undefined && chosen.writable && JSON.stringify(rec.body) !== JSON.stringify(chosen.body)) {
-      chosen = await write($, rt, chosen, rec.body)
+    if (cur.chosen.body !== undefined && cur.chosen.writable && JSON.stringify(rec.body) !== JSON.stringify(cur.body)) {
+      await persist($, rt, cur, rec.body)
     }
-    rt.cache = { chosen, body: rec.body, findings: rec.findings }
+    if (cur.goal?.phase === 'done' && !(await goalGate($, cur.goal)).ok) {
+      cur.goal = await updateGoal($, cur.goal, { phase: 'verifying' })
+    }
+    rt.cache = { ...cur, body: rec.body, findings: rec.findings }
     return rt.cache
   })
 }
 
-const loaded = ($: any, rt: Runtime) => (rt.cache ? Promise.resolve(rt.cache) : recover($, rt))
+async function loaded($: any, rt: Runtime) {
+  const cur = await current($, rt)
+  if (cur.goal?.id === rt.cache?.goal?.id) cur.findings = rt.cache?.findings ?? []
+  return cur
+}
 
 function commit($: any, rt: Runtime, op: Op): Promise<string> {
   return serial(rt, async () => {
-    let cur = rt.cache
-    if (cur === undefined) {
-      const chosen = await read($, rt)
-      cur = { chosen, body: chosen.body ?? emptyBody(), findings: [] }
-    }
+    const cur = await loaded($, rt)
+    if (cur.goal && (op.op === 'goal' || op.op === 'reset')) return 'Goal の切替は /goal <文> または /goal clear を使用する'
+    if (cur.goal && op.op === 'verify') return 'Goal では自己申告を記録できない。verify_run で実行する'
     const observed = await observe($, pathsOf(cur.body, op))
-    const applied = applyOp(cur.body, op, { now: await nowIso($), observed, rev: await revision($) })
+    const ctx = { now: await nowIso($), observed, rev: await revision($) }
+    if (cur.goal && op.op === 'task' && op.status === 'done') {
+      const gate = await goalGate($, cur.goal, op.id)
+      if (!gate.ok) return `完了にできない。残作業: ${gate.reason}。verify_run で再検証する。\n${HOST_LIMIT}`
+      const verified = applyOp(cur.body, { op: 'verify', id: op.id, command: 'verify_run', result: 'pass' }, ctx)
+      if (!verified.ok) return verified.error
+      cur.body = verified.body
+    }
+    const applied = applyOp(cur.body, op, ctx)
     if (!applied.ok) return applied.error
-    const chosen = await write($, rt, cur.chosen, applied.body)
-    rt.cache = { chosen, body: applied.body, findings: cur.findings }
+    await persist($, rt, cur, applied.body)
     return applied.message
   })
 }
@@ -149,9 +193,41 @@ const diagnosis = (l: Loaded) => describeIssues(l.chosen.issues, l.chosen.writab
 
 function show(l: Loaded): string {
   const parts = [isEmptyBody(l.body) ? '保存された状態はない' : renderLedger(l.body, l.findings, 100)]
+  if (l.goal) parts.unshift(summary(l.goal))
   const d = diagnosis(l)
   if (d.length > 0) parts.push(`診断:\n${d.join('\n')}`)
   return parts.join('\n')
+}
+
+function summary(goal: GoalState) {
+  const conditions = goal.conditions.map(c => `${c.id} (${c.taskId}, ${c.required ? '必須' : '任意'})`).join(', ')
+  return `Goal ${goal.id} / ${goal.phase} / 条件 v${goal.conditionRevision}: ${conditions || '未登録'}`
+}
+
+async function setConditions($: any, raw: unknown, reason: unknown) {
+  const goal = await readGoal($)
+  if (!goal) return '/goal で目的を設定する'
+  if (!validConditions(raw, goal.tasks) || !raw.length) return '条件が不正。タスク登録後、重複のない id, taskId, 秘密値を含まない argv, required を指定する'
+  const conditions = await withAel($, raw.map(({ id, taskId, argv, required }) => ({ id, taskId, argv, required })), raw[0]!.taskId)
+  if (!conditions.some(c => c.required)) return '必須条件が必要'
+  if (JSON.stringify(conditions) === JSON.stringify(goal.conditions)) return '条件は変更されていない'
+  const note = clean(reason, 300)
+  const changed = goal.conditions.length > 0
+  if (changed && !note) return '受け入れ条件の変更には reason で理由を記録する'
+  const saved = await updateGoal($, goal, {
+    conditions, conditionRevision: goal.conditionRevision + 1, phase: 'implementing',
+    tasks: goal.tasks.map(t => t.status === 'done' ? { ...t, status: 'needs_recheck' } : t),
+    ...(changed ? { review: { fingerprint: '', conditions: JSON.stringify(conditions), status: 'pending' as const, attempts: goal.review?.attempts ?? 0, reason: note } } : {}),
+  })
+  return `${summary(saved)}。verify_run で検証する${changed ? '。変更理由の独立レビューが必要' : ''}`
+}
+
+async function complete($: any) {
+  const goal = await readGoal($)
+  if (!goal) return '/goal で目的を設定する'
+  const gate = await goalGate($, goal)
+  await updateGoal($, goal, { phase: gate.ok ? 'done' : 'verifying' })
+  return `${goal.id} ${gate.ok ? '完了' : '未達成。残作業'}: ${gate.reason}\n${HOST_LIMIT}`
 }
 
 async function safely(fn: () => Promise<string>): Promise<string> {
@@ -164,6 +240,10 @@ async function safely(fn: () => Promise<string>): Promise<string> {
 
 async function runTool($: any, rt: Runtime, input: Record<string, any>): Promise<string> {
   switch (input.op) {
+    case 'conditions':
+      return serial(rt, () => setConditions($, input.conditions, input.reason))
+    case 'complete':
+      return serial(rt, () => complete($))
     case 'show':
       return show(await loaded($, rt))
     case 'reconcile':
@@ -181,13 +261,15 @@ async function runTool($: any, rt: Runtime, input: Record<string, any>): Promise
     case 'resolve_issue':
       return commit($, rt, { op: 'resolve_issue', index: Number(input.index) })
     default:
-      return 'op は goal / task / artifact / verify / issue / resolve_issue / show / reconcile のいずれか'
+      return 'op は goal / task / artifact / verify / issue / resolve_issue / show / reconcile / conditions / complete のいずれか'
   }
 }
 
 async function runCommand($: any, rt: Runtime, args: string): Promise<string> {
   const [sub = 'show', ...rest] = args.trim().split(/\s+/)
   switch (sub) {
+    case 'history':
+      return (await goalIndex($)).history.join('\n') || 'Goal 履歴なし'
     case 'show':
     case '':
       return show(await loaded($, rt))
@@ -196,29 +278,34 @@ async function runCommand($: any, rt: Runtime, args: string): Promise<string> {
     case 'diagnose': {
       const l = await loaded($, rt)
       const d = diagnosis(l)
-      return d.length > 0 ? d.join('\n') : `保存データに問題はない (保存先 ${rt.cfg.saveDir}, 世代 ${l.chosen.seq})`
+      return d.length > 0 ? d.join('\n') : `保存データに問題はない (保存先 ${l.goal ? '.claude/goals' : rt.cfg.saveDir}, 世代 ${l.chosen.seq})`
     }
     case 'goal':
       return commit($, rt, { op: 'goal', goal: rest.join(' ') })
     case 'reset':
       return commit($, rt, { op: 'reset' })
     default:
-      return '使い方: /checkpoint [show|reconcile|diagnose|goal <文>|reset]'
+      return '使い方: /checkpoint [show|history|reconcile|diagnose|goal <文>|reset]'
   }
 }
 
 export const register: Register = (on, options) => {
+  // Goal の状態と検証記録をツールで直接書かせない (#70, #71)
+  on('tool.call', { tool: GOAL_WRITE_TOOLS }, async ($, e, next) => {
+    const deny = await goalWriteDeniedResolved($, e as unknown as Record<string, unknown>)
+    return deny === undefined ? next(e) : { deny }
+  })
   const rt: Runtime = { cfg: readConfig(options), cache: undefined, queue: Promise.resolve() }
 
   on('session.start', async ($, e, next) => {
     try {
       await $.tool.register({ name: TOOL, description: TOOL_DESCRIPTION, inputSchema: INPUT_SCHEMA })
-      await $.command.register({ name: 'checkpoint', description: 'ゴールとタスクの保存状態を表示・照合する', argumentHint: '[show|reconcile|diagnose|goal <文>|reset]' })
+      await $.command.register({ name: 'checkpoint', description: 'ゴールとタスクの保存状態を表示・照合する', argumentHint: '[show|history|reconcile|diagnose|goal <文>|reset]' })
       const l = await recover($, rt)
       const attention = l.findings.filter(f => f.kind !== 'rev-changed').length + diagnosis(l).length
       if (attention > 0) $.ui.toast(`task-checkpoint: 要確認が ${attention} 件ある。/checkpoint で確認できる`)
     } catch (err) {
-      $.ui.log(`task-checkpoint: could not restore (${String(err)})`, { to: 'debug' })
+      $.ui.toast(`task-checkpoint: 復元失敗。/checkpoint diagnose で残作業を確認する。${String(err)}`)
     }
     return next(e)
   })
@@ -231,7 +318,7 @@ export const register: Register = (on, options) => {
       const d = diagnosis(l)
       if (isEmptyBody(l.body) && d.length === 0) return r
       const ledger = isEmptyBody(l.body) ? '' : renderLedger(l.body, l.findings, rt.cfg.maxPromptTasks)
-      const text = [GUIDE, ledger, d.length > 0 ? `保存データの診断:\n${d.join('\n')}` : ''].filter(Boolean).join('\n\n')
+      const text = [GUIDE, l.goal ? summary(l.goal) : '', ledger, d.length > 0 ? `保存データの診断:\n${d.join('\n')}` : ''].filter(Boolean).join('\n\n')
       return { sections: [...r.sections, { id: 'task-checkpoint:ledger', text, scope: 'session' as const }] }
     } catch {
       return r
@@ -241,7 +328,7 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     const r = await next(e)
     if (e.trigger !== 'precompute' && e.agentId === undefined && r.skip === undefined) {
-      await recover($, rt).catch(() => undefined)
+      await recover($, rt).catch(err => $.ui.toast(`task-checkpoint: 照合失敗。/checkpoint reconcile で再試行。${String(err)}`))
     }
     return r
   })
@@ -253,11 +340,15 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'checkpoint' }, async ($, e) => ({ text: await safely(() => runCommand($, rt, e.args)) }))
 
-  // goal-orchestrator とは疎結合に連携する。/goal の文を拾ってゴールとして記録するだけ
   on('command.run', { command: 'goal' }, async ($, e, next) => {
-    const ran = await next(e)
-    const goal = e.args.trim()
-    if (goal !== '' && goal !== 'clear') await commit($, rt, { op: 'goal', goal }).catch(() => undefined)
-    return ran
+    let ran
+    try {
+      const { result, action } = await runGoalCommand($, e.args, async () => (ran = await next(e)))
+      if (action === 'resume') await recover($, rt)
+      return result
+    } catch (err) {
+      $.ui.toast(`task-checkpoint: Goal 保存失敗。/checkpoint show で残作業を確認して再試行。${String(err)}`)
+      return ran ?? next(e)
+    }
   })
 }
