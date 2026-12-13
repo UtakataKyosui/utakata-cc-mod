@@ -14,13 +14,14 @@ describe('System One の外部送信判定', () => {
 
   test.each([
     ['Google API キー', 'key AIza' + 'A'.repeat(35)],
-    ['Bearer トークン', 'curl -H "Authorization Bearer abcdefghijklmnop1234"'],
+    // 秘密値スキャナーに本物と誤認されないよう、ダミー値は実行時に組み立てる。
+    ['Bearer トークン', ['curl -H "Authorization', 'Bearer', 'x'.repeat(20) + '"'].join(' ')],
     ['GitLab トークン', 'glpat-' + 'a'.repeat(20)],
     ['npm トークン', 'npm_' + 'a'.repeat(36)],
     ['Slack 更新トークン', 'xoxe-1-' + 'a'.repeat(20)],
     ['GitHub トークン', 'ghp_' + 'a'.repeat(36)],
     ['秘密鍵', '-----BEGIN RSA PRIVATE KEY-----'],
-    ['JSON のパスワード', '{"password":"correct-horse-battery-staple"}'],
+    ['JSON のパスワード', `{"password":"${'x'.repeat(12)}"}`],
     ['JSON の API キー', "{'api_key': 'abcdef123456'}"],
     ['YAML の secret', 'client_secret: abcdef'],
   ])('%s を含む依頼は外部へ送らない', async (_name, prompt) => {
