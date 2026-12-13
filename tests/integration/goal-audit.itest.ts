@@ -187,3 +187,20 @@ test('#75: git status・git log・Read だけではレビュー済みになら�
   expect(noted.review.status).toBe('passed')
   expect(h.skipped).toEqual([])
 }, 60000)
+
+test('同じ条件の検証が重なっても、先に始めた実行の成功で後の失敗を上書きしない', async () => {
+  const $ = cliHost(root)
+  put('flag', 'x')
+  const { goal } = await runGoalCommand($, '同じ条件の並行', async () => ({}))
+  let current: GoalState = await updateGoal($, goal!, {
+    tasks: [task], conditionRevision: 1,
+    conditions: [{ id: 'c1', taskId: 't', argv: ['sh', '-c', 'test -f flag && sleep 1'], required: true }],
+  })
+  writeFileSync(join(root, '.gitignore'), 'flag\n.gitignore\n')
+  current = (await readGoal($))!
+  const slow = runConditions($, current, { id: 'c1' })
+  await new Promise(r => setTimeout(r, 200))
+  rmSync(join(root, 'flag'))
+  await Promise.all([slow, runConditions($, current, { id: 'c1' })])
+  expect((await goalGate($, current)).results.find(r => r.id === 'c1')?.verdict).toBe('失敗')
+}, 20000)

@@ -1,5 +1,5 @@
 import { requireReview, beginReview, finishReview } from './goal-review'
-import type { GoalState } from './goal-state'
+import { readGoal, updateGoal, type GoalState } from './goal-state'
 import type { Register } from 'claude-code'
 import {
   REVIEWER,
@@ -93,6 +93,12 @@ export const register: Register = (on, options) => {
     if (/^\s*reset\s*$/i.test(e.args)) {
       state = initialState()
       pre = initialPrecheck()
+      // Goal のレビュー回数も数え直す。状態 (合否) はそのまま残す。
+      const goal = await readGoal($).catch(() => undefined)
+      if (goal && goal.phase !== 'done' && goal.review && goal.review.attempts > 0) {
+        const saved = await updateGoal($, goal, { review: { ...goal.review, attempts: 0 } }).then(() => true, () => false)
+        if (!saved) return { text: 'change-review: Goal のレビュー回数を保存できなかった。状態を確認して再実行する' }
+      }
       return { text: 'change-review: レビュー回数を数え直した' }
     }
     const diff = await $.process.run(['git', 'diff', '--shortstat', 'HEAD']).catch(() => undefined)

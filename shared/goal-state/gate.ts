@@ -111,6 +111,11 @@ export async function runConditions($: any, goal: GoalState, opts: { id?: string
   const targets = goal.conditions.filter(c => opts.id === undefined || c.id === opts.id)
   if (!targets.length) throw new Error('検証条件が未登録です。checkpoint で条件を登録してください')
   const path = await evidencePath($, goal)
+  // 同じ Goal の検証は 1 回ずつ実行する。先に始めた実行の成功が、後の実行の失敗を上書きしないようにする。
+  return locked(`run:${path}`, () => runTargets($, goal, opts, targets, path))
+}
+
+async function runTargets($: any, goal: GoalState, opts: { baseline?: boolean; timeoutMs?: number }, targets: Condition[], path: string) {
   const owned = (e: Evidence) => targets.some(c => c.id === e.conditionId) && (!e.baseline || opts.baseline === true)
   const mine: Evidence[] = []
   let runs: Evidence[] = []
