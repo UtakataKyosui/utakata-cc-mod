@@ -74,3 +74,29 @@ test('契約を編集前に提示し、制約の変更、CLI欠落時も確認�
   await via('/repo/../other/a.ts')
   expect(writes).toBe(3)
 })
+
+test('ignore された lean-diff の対応表の変更で証跡を失効させ、壊れた検証記録でも再開方法を示す', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'goal-flow-'))
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
+  try {
+    git('init', '-q')
+    writeFileSync(join(root, '.gitignore'), '.claude/\n')
+    git('add', '.gitignore')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture')
+    mkdirSync(join(root, '.claude/goals'), { recursive: true })
+    const $ = cliHost(root)
+    const { snapshot } = await import('../../shared/goal-state/gate')
+    writeFileSync(join(root, '.claude/lean-diff.json'), '{"a":{"seed":1}}')
+    const before = await snapshot($)
+    writeFileSync(join(root, '.claude/lean-diff.json'), '{"a":{"seed":2}}')
+    expect((await snapshot($))?.specHash).not.toBe(before?.specHash)
+
+    const { goalReport } = await import('../../plugins/harness-profile/hooks/goal-report')
+    const { goal } = await runGoalCommand($, '再開の案内', async () => ({}))
+    writeFileSync(join(root, `.claude/goals/${goal!.id}.verification.json`), '{broken')
+    expect(await goalReport($, 'resume')).toContain('/goal resume ' + goal!.id)
+    await expect(goalReport($, 'status')).rejects.toThrow('検証記録')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -35,6 +35,9 @@ export async function goalReport($: any, mode: string) {
   const b = g.budget
   lines.push(b ? '予算: ' + b.status + ' / 起動 ' + b.spawns + ' / 再試行 ' + b.retries : '予算未設定')
   if (mode === 'budget') return lines.join('\n')
+  const resume = '再開: /goal resume ' + g.id + ' → /checkpoint show'
+  // 再開の案内は検証記録の状態に左右させない。記録が壊れていても再開方法は出す。
+  if (mode === 'resume') return [...lines, resume].join('\n')
   const gate = await goalGate($, g)
   lines.push((gate.ok ? '検証済み: ' : '未完了: ') + gate.reason)
   for (const r of gate.results) lines.push(r.id + (r.required ? ' 必須 ' : ' 任意 ') + r.verdict)
@@ -43,7 +46,7 @@ export async function goalReport($: any, mode: string) {
     for (const t of g.tasks) lines.push(t.id + ' ' + t.status + ' ' + t.title)
     for (const l of g.layers) lines.push(l.id + ' ← ' + l.dependsOn.join(', ') + ' / 担当範囲 ' + l.scope.join(', '))
     for (const w of g.workspaceTasks) lines.push(w.id + ' ' + w.state + ' / 担当範囲 ' + w.scope.join(', '))
-    lines.push('再開: /goal resume ' + g.id + ' → /checkpoint show')
+    lines.push(resume)
   }
   return lines.join('\n')
 }

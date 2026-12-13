@@ -1,5 +1,5 @@
 // Compare two JSON-lines adapters on the same reproducible sequence of natural numbers.
-import { readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parseManifest } from '../plugins/lean-spec/hooks/policy'
@@ -31,6 +31,14 @@ export function compare(inputs: number[], lean: string, implementation: string) 
   return i < 0 ? null : { index: i, input: inputs[i], expected: a[i], actual: b[i] }
 }
 
+/** Lean プロジェクトの .lean ファイル。ビルド成果物と依存は含めない。 */
+function leanSources(dir: string, depth = 0): string[] {
+  if (depth > 12) return []
+  return readdirSync(dir, { withFileTypes: true }).flatMap(d =>
+    d.name === '.lake' || d.name === '.git' || d.isSymbolicLink() ? [] :
+      d.isDirectory() ? leanSources(resolve(dir, d.name), depth + 1) : d.name.endsWith('.lean') ? [resolve(dir, d.name)] : [])
+}
+
 export function runDiff(id: string, root = process.cwd()) {
   const read = (file: string) => readFileSync(resolve(root, file), 'utf8')
   const raw = read('.claude/lean-spec.json')
@@ -46,9 +54,16 @@ export function runDiff(id: string, root = process.cwd()) {
     !/^[\w.]+$/.test(entry.symbol ?? '') || !/^[a-zA-Z][\w-]*$/.test(entry.target ?? '') ||
     !spec.theorems.includes(entry.safety) || !spec.theorems.includes(entry.capability) || entry.safety === entry.capability)
     throw new Error('関数・Lean定義・安全性/能力定理・アダプターの対応が不正です')
-  // Lean 定義との対応は lake 側の検査に任せ、ここでは関数名が対象ファイルにあることだけ確かめる。
+  // 対応先が消えていたら、アダプターが同じ出力を返しても実行不能にする。
   if (!new RegExp(`(^|[^\\w$])${entry.symbol.split('.').pop()}([^\\w$]|$)`).test(read(entry.source)))
     throw new Error(`${entry.symbol} が ${entry.source} に見つかりません`)
+  const project = resolve(root, manifest.project)
+  const leanText = leanSources(project).map(f => readFileSync(f, 'utf8')).join('\n')
+  const declared = (kinds: string, name: string) =>
+    new RegExp(`(^|\\s)(?:${kinds})\\s+(?:[\\w.]+\\.)?${name.split('.').pop()!.replace(/\./g, '\\.')}(?![\\w.'])`, 'm').test(leanText)
+  if (!declared('def|abbrev|structure|inductive|instance', entry.definition)) throw new Error(`Lean 定義 ${entry.definition} が見つかりません`)
+  for (const name of [entry.safety, entry.capability])
+    if (!declared('theorem|lemma', name)) throw new Error(`定理 ${name} が Lean のソースに見つかりません`)
   const inputs = samples(entry.seed, entry.boundaries, entry.count)
   const stdin = Buffer.from(inputs.join('\n') + '\n')
   function invoke(cmd: string[], cwd: string) {
@@ -56,7 +71,6 @@ export function runDiff(id: string, root = process.cwd()) {
     if (!r.success) throw new Error(cmd[0] + ' の起動・実行に失敗: ' + r.stderr.toString().slice(-500))
     return r.stdout.toString()
   }
-  const project = resolve(root, manifest.project)
   invoke(['lake', 'build', entry.target], project)
   const counterexample = compare(inputs, invoke(['lake', 'env', './.lake/build/bin/' + entry.target], project),
     invoke(['bun', 'run', './' + entry.adapter], root))
