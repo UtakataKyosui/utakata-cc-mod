@@ -120,6 +120,7 @@ test('再レビュー回数の上限を超えたレビュアーの起動を拒�
 test('レビュアーの報告に不備があれば注記し、編集系のツールを拒否する', async ($: any, on: any) => {
   on('session.root', () => ({ value: '/repo' }))
   on('fs.exists', () => ({ value: false }))
+  on('process.run', (_$: unknown, e: { argv: string[] }) => ({ value: { exitCode: 0, stdout: e.argv[4], stderr: '' } }))
   on('agent.spawn', () => ({ agentId: 'r1', model: 'sonnet' }))
   on('turn.complete', (_$: unknown, e: { answer: string }) => ({ text: e.answer }))
   on('tool.call', () => ({ result: 'ok', text: 'ok' }))

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { cliHost, main } from '../../scripts/goal-gate'
 import { readGoal, runGoalCommand, updateGoal, type GoalState } from './index'
 import { goalGate, readEvidence, runConditions, snapshot } from './gate'
+import { reviewScope } from './review'
 
 let dir: string
 let host: ReturnType<typeof cliHost>
@@ -35,9 +36,14 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 const reviewed = async () => {
   const current = (await readGoal(host))!
   const now = (await snapshot(host))!
-  goal = await updateGoal(host, current, { review: {
-    status: 'passed', attempts: 1, conditions: JSON.stringify(current.conditions), fingerprint: now.fingerprint, reason: '指摘なし',
-  } })
+  const { protectedPaths } = await reviewScope(host, current, now)
+  goal = await updateGoal(host, current, {
+    reviewReasons: { fingerprint: now.fingerprint, paths: Object.fromEntries(protectedPaths.map(path => [path, '仕様を追加する'])) },
+    review: {
+      status: 'passed', attempts: 1, conditions: JSON.stringify(current.conditions), fingerprint: now.fingerprint, reason: '指摘なし',
+      confirmations: Object.fromEntries(protectedPaths.map(path => ['path:' + path, '仕様の追加を確認した'])),
+    },
+  })
 }
 
 test('CLI と Mod で同じ条件・コード・仕様を照合し、変更前の成功を受理しない', async () => {

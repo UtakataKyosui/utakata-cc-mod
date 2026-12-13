@@ -115,10 +115,6 @@ function numbersIn(text: string): string[] {
   return [...text.matchAll(PR_NUMBER)].map((m) => m[1]!);
 }
 
-function questionText(e: Record<string, unknown>): string {
-  return JSON.stringify(e.questions ?? "");
-}
-
 /** 質問文だけ。選択肢の「実行する / 実行しない」を許可の言い回しと取り違えないため。 */
 function questionsOnly(e: Record<string, unknown>): string {
   const qs = Array.isArray(e.questions) ? e.questions : [];
@@ -160,13 +156,13 @@ export function register(on: On) {
   // 生成した型の組み込みツール一覧に AskUserQuestion が無いため、文字列ではなく完全一致の正規表現で指定する
   on("tool.call", { tool: /^AskUserQuestion$/ }, async ($, e, next) => {
     const ev = e as Record<string, unknown>;
-    const asked = questionText(ev);
+    const asked = questionsOnly(ev);
     const kinds = kindsIn(asked);
 
     if (kinds.size === 0) return next(e);
 
     // 宛先の書かれていない承認質問は、質問そのものを拒否する（rules/irreversible-target-echo.md）
-    if (isPermissionAsk(questionsOnly(ev)) && numbersIn(asked).length === 0) {
+    if (isPermissionAsk(asked) && numbersIn(asked).length === 0) {
       return {
         deny: "対象を #NNNN の形式で質問文に書いてから聞くこと（宛先の復唱）",
       };
@@ -179,10 +175,10 @@ export function register(on: On) {
 
     // 選択肢の文言（「merge しない」など）で肯定・否定を取り違えないよう、選ばれた回答だけを見る
     const result = r.result as { answers?: unknown } | undefined;
-    const answered = JSON.stringify(result?.answers ?? "");
-    if (isAffirmative(answered)) {
+    const answered = Object.values(result?.answers ?? {}).filter((answer): answer is string => typeof answer === "string");
+    if (!r.deny && !r.isError && answered.length > 0 && answered.every(isAffirmative)) {
       approval = {
-        prs: [...numbersIn(asked), ...numbersIn(answered)],
+        prs: numbersIn(asked),
         kinds,
         at: now,
       };

@@ -10,6 +10,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -17,11 +18,45 @@ jobs:
       - run: bun scripts/sync-system-one.ts --check
       - run: bun run test:shared
       - run: bun run test:integration
-      - name: Check design contracts when configured
-        if: hashFiles('.ael/kcl.mod') != ''
+      - name: Install AEL 0.2.0
         run: |
-          if ! command -v ael >/dev/null; then
-            echo '::error::.ael/kcl.mod があるが ael CLI が入っていない。導入手順をこの workflow に追加する。'
+          asset=ael-x86_64-unknown-linux-gnu.tar.gz
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/0xff-ai/ael/releases/download/v0.2.0/$asset" \
+            --output "$RUNNER_TEMP/$asset"
+          echo "297e39eb608b076fefc2034f05e9b40861d70a663608e2b874427d4cd12f6d29  $RUNNER_TEMP/$asset" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/ael-bin"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/ael-bin" ael
+          echo "$RUNNER_TEMP/ael-bin" >> "$GITHUB_PATH"
+      - name: Test the AEL CLI integration
+        env:
+          AEL_NO_DAEMON: '1'
+        run: bun test ./tests/integration/ael-cli.itest.ts
+      - name: Check design contracts when configured
+        env:
+          AEL_NO_DAEMON: '1'
+          AEL_BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+          UTAKATA_AEL: ${{ vars.UTAKATA_AEL }}
+        run: |
+          base=$AEL_BASE_COMMIT
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            base=$(git rev-parse --verify HEAD^ 2>/dev/null || true)
+          elif ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo '::error::AEL の設定変更を判定するための比較元コミットを取得できません。'
             exit 1
           fi
-          ael check
+          base_has_ael=false
+          if [[ -n "$base" ]] && git cat-file -e "$base:.ael/kcl.mod" 2>/dev/null; then
+            base_has_ael=true
+          fi
+          if [[ ! -e .ael/kcl.mod && "$UTAKATA_AEL" != required && "$base_has_ael" == false ]]; then
+            exit 0
+          fi
+          if [[ ! -f .ael/kcl.mod ]]; then
+            echo '::error::必須の AEL 設定 .ael/kcl.mod がありません。'
+            exit 1
+          fi
+          ael check </dev/null
+          if [[ "$base_has_ael" == true ]]; then
+            ael diff --fail-on-breaking --pr-comment --base "$base" HEAD >> "$GITHUB_STEP_SUMMARY"
+          fi

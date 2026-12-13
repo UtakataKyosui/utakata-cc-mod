@@ -56,8 +56,9 @@ export const parseReport = (text: string): Parsed => {
       findings.push({ severity: m[1] as Severity, location: m[2], issue: m[3], evidence: m[4] })
     }
   }
-  const v = /^\s*判定:\s*(指摘なし|要修正)/m.exec(text)
-  const verdict = v === null ? undefined : v[1] === '指摘なし' ? 'clean' : 'fix'
+  const v = text.split('\n').filter(line => /^\s*判定:/.test(line))
+  const value = v.length === 1 ? /^\s*判定:\s*(指摘なし|要修正)\s*$/.exec(v[0]!)?.[1] : undefined
+  const verdict = value === undefined ? undefined : value === '指摘なし' ? 'clean' : 'fix'
   if (verdict === undefined) problems.push('「判定: 指摘なし」または「判定: 要修正」の行がない')
   if (!/^\s*確認範囲:\s*\S/m.test(text)) problems.push('「確認範囲:」の行がない')
   if (verdict === 'clean' && findings.some(f => severe(f))) problems.push('判定が指摘なしだが blocker/major の指摘がある')

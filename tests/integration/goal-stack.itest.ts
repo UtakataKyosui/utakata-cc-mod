@@ -25,7 +25,7 @@ async function fixture(mod: 'stack-pr' | 'workspace-isolation' = 'stack-pr') {
   git('config', 'commit.gpgSign', 'false')
   git('commit', '-qm', 'base', '--allow-empty')
   const base = git('rev-parse', 'HEAD')
-  const world = { gh: true, test: true }
+  const world = { gh: true, test: true, aelCheck: 0, aelDiff: 0 }
   const host = await boot([
     { name: mod, dir: `${mod}/hooks/register.ts`, options: {
       buildCommand: '["test","-f","core.txt"]', testCommand: '["test","-s","core.txt"]',
@@ -34,7 +34,7 @@ async function fixture(mod: 'stack-pr' | 'workspace-isolation' = 'stack-pr') {
   ], {
     proc(argv, init: { cwd?: string; stdin?: string } = {}) {
       if (argv[0] === 'gh') return { exitCode: world.gh ? 0 : 127, stdout: '', stderr: '' }
-      if (argv[0] === 'ael') return { exitCode: 0, stdout: '', stderr: '' }
+      if (argv[0] === 'ael') return { exitCode: argv[1] === 'diff' ? world.aelDiff : world.aelCheck, stdout: '', stderr: '' }
       if (argv[0] === 'test' && !world.test) return { exitCode: 1, stdout: '', stderr: '' }
       const r = Bun.spawnSync([...argv], { cwd: init.cwd ?? root, stdin: Buffer.from(init.stdin ?? '') })
       return { exitCode: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }
@@ -61,8 +61,9 @@ async function fixture(mod: 'stack-pr' | 'workspace-isolation' = 'stack-pr') {
 
 test('小規模は単一ブランチ。gh stack が無くても計画を保持し、上層の先行検証を拒否', async () => {
   const { host, world, stack, state, git, base } = await fixture()
+  const beforeStatus = host.procs.length
   expect((await stack('status')).result).toBe('単一ブランチ')
-  expect(host.procs).toHaveLength(0)
+  expect(host.procs).toHaveLength(beforeStatus)
   expect((await stack('plan', { layers: [layers[0]] })).deny).toContain('単一ブランチ')
   expect((await stack('plan', { layers: [layers[0], { ...layers[1], dependsOn: [] }] })).deny).toContain('dependsOn')
   world.gh = false
@@ -98,6 +99,37 @@ test('実ブランチで失敗・再検証・中断再開。下層の更新を�
   expect(await gate()).toContain('層 core')
   expect((await stack('status')).result).toContain('未検証')
   expect((await state()).layers.map(l => l.verified)).toEqual([false, false])
+})
+
+test('Stack は重複する ael check を一度だけ実行し、制約緩和で層を未検証にする', async () => {
+  const { $, stack, git, host, root, state, world } = await fixture()
+  mkdirSync(join(root, '.ael'))
+  writeFileSync(join(root, '.ael/kcl.mod'), '[package]\n')
+  git('add', '.ael')
+  git('commit', '-qm', 'base spec')
+  const base = git('rev-parse', 'HEAD')
+  const scoped = [{ ...layers[0], scope: [...layers[0]!.scope, '.ael/**'] }, layers[1]]
+  expect((await stack('plan', { layers: scoped, base })).result).toContain('計画')
+  git('switch', '-qc', 'feature/core')
+  writeFileSync(join(root, 'core.txt'), 'core')
+  git('add', 'core.txt')
+  git('commit', '-qm', 'core')
+  const head = git('rev-parse', 'HEAD')
+
+  const check = JSON.stringify(['ael', 'check'])
+  world.aelDiff = 1
+  await expect(stackTool($, 'stack_verify', { id: 'core' }, { buildCommand: check, testCommand: check })).rejects.toThrow('ael diff が失敗')
+  expect(host.procs.filter(argv => argv[0] === 'ael')).toEqual([
+    ['ael', 'check'],
+    ['ael', 'diff', '--fail-on-breaking', '--base', base, head],
+  ])
+  expect((await state()).layers[0]?.verified).toBe(false)
+
+  git('rm', '.ael/kcl.mod')
+  git('commit', '-qm', 'remove manifest')
+  world.aelCheck = 1
+  expect((await stack('verify', { id: 'core' })).deny).toContain('ael check が失敗')
+  expect((await state()).layers[0]?.verified).toBe(false)
 })
 
 test('Goal の worktree 欠落・範囲外・ユーザー変更を保護し、統合後も検証までは完了させない', async () => {

@@ -81,6 +81,7 @@ export const clean = (text: unknown, max: number) => {
 }
 
 export type Condition = { id: string; taskId: string; argv: string[]; required: boolean }
+export type ConditionChange = { revision: number; before: Condition[]; after: Condition[]; reason: string }
 export type Layer = {
   id: string; dependsOn: string[]; base: string; head: string; verified: boolean
   branch: string; taskIds: string[]; scope: string[]
@@ -103,7 +104,13 @@ export type GoalState = {
   issues: string[]
   workspaceTasks: WorkspaceTask[]
   layers: Layer[]
-  review?: { fingerprint: string; conditions: string; status: 'pending' | 'passed' | 'failed'; attempts: number; reason: string }
+  reviewBase?: string
+  conditionChanges?: ConditionChange[]
+  reviewReasons?: { fingerprint: string; paths: Record<string, string> }
+  review?: {
+    fingerprint: string; conditions: string; status: 'pending' | 'passed' | 'failed'; attempts: number; reason: string
+    verification?: string; confirmations?: Record<string, string>; unresolved?: string
+  }
   budget?: Budget
 }
 
@@ -115,6 +122,9 @@ export const PENDING_REVIEW: NonNullable<GoalState['review']> = {
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string')
 export const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 export const goalId = (v: unknown): v is string => typeof v === 'string' && /^g-[a-z0-9]+-[a-z0-9]+$/.test(v)
+export const gitOid = (v: unknown): v is string => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v)
+const stringRecord = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v) &&
+  Object.values(v).every(s => typeof s === 'string' && s.trim() !== '')
 
 export function validConditions(raw: unknown, tasks: Task[]): raw is Condition[] {
   return Array.isArray(raw) && raw.length <= 20 && raw.every((c, i) =>
@@ -145,6 +155,15 @@ export function validGoal(g: GoalState, id: string): boolean {
     count(g.conditionRevision) && validConditions(g.conditions, g.tasks) &&
     Array.isArray(g.layers) && g.layers.every(l => l && typeof l.verified === 'boolean' && strings(l.dependsOn) && strings(l.taskIds) && strings(l.scope)) &&
     Array.isArray(g.workspaceTasks) && g.workspaceTasks.every(w => w && typeof w.path === 'string' && strings(w.scope)) &&
-    (g.review === undefined || (g.review && ['pending', 'passed', 'failed'].includes(g.review.status) && count(g.review.attempts))) &&
+    (g.reviewBase === undefined || gitOid(g.reviewBase)) &&
+    (g.conditionChanges === undefined || (Array.isArray(g.conditionChanges) && g.conditionChanges.every(c =>
+      c && count(c.revision) && c.revision <= g.conditionRevision && Array.isArray(c.before) && Array.isArray(c.after) &&
+      typeof c.reason === 'string' && c.reason.trim() !== ''))) &&
+    (g.reviewReasons === undefined || (g.reviewReasons && typeof g.reviewReasons.fingerprint === 'string' && stringRecord(g.reviewReasons.paths))) &&
+    (g.review === undefined || (g.review && ['pending', 'passed', 'failed'].includes(g.review.status) && count(g.review.attempts) &&
+      typeof g.review.fingerprint === 'string' && typeof g.review.conditions === 'string' && typeof g.review.reason === 'string' &&
+      (g.review.verification === undefined || gitOid(g.review.verification)) &&
+      (g.review.unresolved === undefined || typeof g.review.unresolved === 'string') &&
+      (g.review.confirmations === undefined || stringRecord(g.review.confirmations)))) &&
     (g.budget === undefined || validBudget(g.budget, id))
 }

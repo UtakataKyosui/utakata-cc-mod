@@ -105,4 +105,9 @@ Goal が有効なプロンプトではレビューを必須にする。差分、
 
 Goal は作成時からレビュー待ちで始まり、レビュー欄が無い Goal もレビュー未実施として完了を保留する。change-review を入れていない構成では Goal を完了できない。
 
-Goal レビュー中のレビュアーが使える Bash は `git diff`・`git show`・`git status`・`git log` だけで、plugin が `--no-pager --no-optional-locks`、`--no-ext-diff --no-textconv`、`core.fsmonitor`・`core.hooksPath`・`diff.external`・`log.showSignature` と設定済み filter ドライバーの無効化を付けた形に書き換えて実行する。リポジトリの設定に外部コマンドがあっても動かさない。差分を確認したとみなすのは `git diff` か `git show` で本文を出力したときだけで、`git status`・`git log`・`--stat`・`--name-only`・Read だけでは「指摘なし」でも合格にしない。作業ツリーで削除されたテストファイルは依頼に一覧で載せ、報告がそれぞれのパスに触れていなければ合格にしない。コミット済みの削除は対象外。
+Goal 開始時のコミットから現在の作業ツリーまでをレビューする。開始コミットの記録がない既存 Goal では現在の `HEAD` を使う。レビュアーに渡す入力はプラグインが台帳と検証記録から生成し、実装者の会話履歴を継承しない。レビュアーは指定の `git diff` で追跡済みファイルの差分本文を、Read で未追跡ファイルを確認する。Git にはページャー、外部 diff、textconv、fsmonitor、フック、filter ドライバーを無効にする設定を付ける。
+
+- テストの削除・縮小、AEL または Lean の仕様変更を含む場合は、`checkpoint` の `op=review_reason` にリポジトリ相対 `path` と `reason` を渡す。コミット済みの変更も対象になる。同じ差分の各対象パスに理由を記録する。
+- 受け入れ条件を変える場合は、`op=conditions` の `reason` に理由を書く。変更前後の条件と理由は Goal に残り、変更前の検証結果は失効する。
+- 必須検証の後、`change-review:reviewer` が対象と理由を照合する。報告の `変更確認: <id> | <独立して確認した根拠>` が各変更に必要になる。差分・条件・検証結果を更新した場合は、更新後の記録に対して再レビューする。
+- 上限に達した場合は `/change-review` で未解決指摘を確認できる。Goal のレビュー結果は外部操作への利用者承認と別に扱う。

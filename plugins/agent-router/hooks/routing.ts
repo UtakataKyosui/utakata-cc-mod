@@ -43,10 +43,10 @@ export function readSettings(options: PluginOptions): Settings {
 }
 
 export function parseRoles(text: string): Record<string, RoleSpec> {
-  const raw = JSON.parse(text) as Record<string, { model?: unknown; effort?: unknown }>;
+  const raw = JSON.parse(text) as Record<string, { model?: unknown; effort?: unknown } | null>;
   const roles: Record<string, RoleSpec> = {};
   for (const [name, spec] of Object.entries(raw)) {
-    if (typeof spec.model === "string" && typeof spec.effort === "string" && EFFORTS.has(spec.effort)) {
+    if (Object.hasOwn(ROLE_CRITERIA, name) && typeof spec?.model === "string" && spec.model.trim() !== "" && typeof spec.effort === "string" && EFFORTS.has(spec.effort)) {
       roles[name] = { model: spec.model, effort: spec.effort as Effort };
     }
   }
@@ -114,11 +114,13 @@ export function pickRole(
   roles: Record<string, RoleSpec>,
   threshold: number,
 ): Decision | undefined {
-  const body = JSON.parse(responseText) as { answers?: { role?: Partial<ChoiceAnswer> } };
-  const answer = body.answers?.role;
+  const body = JSON.parse(responseText) as { answers?: { role?: Partial<ChoiceAnswer> } } | null;
+  const answer = body?.answers?.role;
   if (typeof answer?.choice !== "string" || typeof answer.confidence !== "number") return undefined;
+  if (!Object.hasOwn(ROLE_CRITERIA, answer.choice) || !Object.hasOwn(roles, answer.choice)) return undefined;
+  if (!Number.isFinite(answer.confidence) || answer.confidence < threshold || answer.confidence > 1) return undefined;
   const spec = roles[answer.choice];
-  if (spec === undefined || answer.confidence < threshold) return undefined;
+  if (spec === undefined) return undefined;
   return { role: answer.choice, confidence: answer.confidence, spec };
 }
 
@@ -178,7 +180,8 @@ export function readWorkflowMeta(script: string): WorkflowMeta | undefined {
   return { end, description: description === undefined ? undefined : unquote(description), phases };
 }
 
-export type WorkflowRoutes = { phases: Record<string, RoleSpec>; fallback?: RoleSpec };
+type WorkflowRoute = { model?: string; effort: Effort };
+export type WorkflowRoutes = { phases: Record<string, WorkflowRoute>; fallback?: WorkflowRoute };
 
 /**
  * agent() と phase() を包み、フェーズに対応する model と effort を当てる。

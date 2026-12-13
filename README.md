@@ -50,18 +50,15 @@ Claude Modのフックを実行できるClaude Code環境が必要。
 
 [harness-profile](plugins/harness-profile/README.md) の `/harness` で、推奨プロファイルに対する依存CLI・Notion設定・ollama接続の不足を確認できる。
 
-- 委譲: goal-orchestratorで手順を渡し、subagent-routerでモデルを選び、execution-budgetで起動を制限する。
+- 委譲: goal-orchestratorで手順を渡し、System Oneでルーティングの判断元を選び、execution-budgetで起動を制限する。設定の移行は [agent-router](plugins/agent-router/README.md) を参照。
 - 状態管理: auto-compactで会話を圧縮し、task-checkpointで明示的に記録したタスク台帳を復元する。
-- 品質確認: verification-gateで検証コマンドを実行し、その結果をchange-reviewへの依頼に含める。テストで届かない性質はlean-specでLeanの定理として証明する。
+- 品質確認: verification-gateで検証を実行し、change-reviewで差分・受け入れ条件・検証結果を独立レビューする。AELを導入したリポジトリでは設計制約も検査する。テストで届かない性質はlean-specでLeanの定理として証明する。
 - 調査と知識: code-finder、ctxpack-fetch、source-citation、notion-knowledgeを使い、trust-boundaryで対象の送信と操作を検査する。
 - 並列実装: workspace-isolationで作業領域と統合を管理する。
 - 操作の安全: approval-guardで不可逆操作の宛先を確かめる。
 - 依頼の確認: clarify-fix-requestで修正内容を確かめてから編集させる。
 
-次の組み合わせは助言や書き換えが競合するため、どちらか一方だけ入れる。
-
-- advanced-rust-cli と bash-hints: cat・grep・findに対する助言が逆になる（Rust製CLI、または専用ツール）。
-- subagent-router と agent-router: どちらもSubAgentのmodelとeffortを書き換える。
+advanced-rust-cli と bash-hints は cat・grep・find に対する助言が競合するため、どちらか一方を入れる。
 
 各プラグインを併用するだけで、タスクや検証結果がすべて自動同期するわけではない。連携方法と制御範囲は個別READMEを参照。
 

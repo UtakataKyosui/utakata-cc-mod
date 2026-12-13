@@ -55,9 +55,17 @@ test('実Git・模擬レビュアーで失敗、中断、再開、再検証、�
 }, 30000)
 
 test('契約を編集前に提示し、制約の変更、CLI欠落時も確認なしに編集しない', async () => {
-  let hook: any, contract = '禁止依存', code = 0, writes = 0
-  const $ = { env: { get: async () => 'required' }, session: { root: async () => '/repo' },
-    process: { run: async () => ({ exitCode: code, stdout: contract }) } }
+  let hook: any, contract = '禁止依存', code = 0, writes = 0, calls = 0
+  const $ = { env: { get: async () => 'required' }, session: { root: async () => '/repo', id: async () => 'session' },
+    process: { run: async (argv: string[], options: { cwd: string; stdin: string }) => {
+      expect(argv.slice(0, 3)).toEqual(['ael', 'contract', '--json'])
+      expect(options).toMatchObject({ cwd: '/repo', stdin: '' })
+      calls++
+      return { exitCode: code, stdout: JSON.stringify({
+        corpus_status: 'complete',
+        items: [{ status: 'ok', contract: { kind: 'source', owners: [{ entity: 'component.core' }], forbids: [contract] } }],
+      }) }
+    } } }
   register(((_name: string, f: any) => { hook = f }) as any, {})
   const edit = () => hook($, { tool: 'Edit', file_path: '/repo/a.ts' }, () => { writes++; return {} })
   expect((await edit()).deny).toContain('禁止依存')
@@ -65,14 +73,15 @@ test('契約を編集前に提示し、制約の変更、CLI欠落時も確認�
   contract = 'シグネチャ固定'
   expect((await edit()).deny).toContain(contract)
   code = 127
-  expect((await edit()).deny).toContain('失敗')
+  expect((await edit()).deny).toContain('CLI を起動できません')
   expect(writes).toBe(1)
   const via = (file_path: string) => hook($, { tool: 'Edit', file_path }, () => { writes++; return {} })
-  expect((await via('/repo/src/../a.ts')).deny).toContain('失敗')
-  expect((await via('src/../../repo/a.ts')).deny).toContain('失敗')
+  expect((await via('/repo/src/../a.ts')).deny).toContain('CLI を起動できません')
+  expect((await via('src/../../repo/a.ts')).deny).toContain('CLI を起動できません')
   await via('/repo/.ael/../.ael/rule.k')
   await via('/repo/../other/a.ts')
   expect(writes).toBe(3)
+  expect(calls).toBe(6)
 })
 
 test('ignore された lean-diff の対応表の変更で証跡を失効させ、壊れた検証記録でも再開方法を示す', async () => {

@@ -54,7 +54,7 @@ export const isExternalTool = (tool: string, cfg: Pick<Config, 'externalTools'>)
 
 // 危険な操作の検知は正規表現による推測で、完全ではない (変数展開・難読化・別言語経由は見抜けない)。
 const PROTECTED_PATH =
-  /(^|[\\/\s'"=:])(\.claude([\\/]|$)|[^\s'"\\/]*settings(\.local)?\.json|claude\.md|agents\.md|\.mcp\.json|\.git[\\/](hooks|config)|\.ssh[\\/]|\.(bash|zsh)rc|\.zprofile|\.profile|\.github[\\/]workflows[\\/])/i
+  /(^|[\\/\s'"=:])(\.(?:claude|ael)([\\/]|$)|[^\s'"\\/]*settings(\.local)?\.json|claude\.md|agents\.md|\.mcp\.json|\.git[\\/](hooks|config)|\.ssh[\\/]|\.(bash|zsh)rc|\.zprofile|\.profile|\.github[\\/]workflows[\\/])/i
 
 const WRITE_MARK = /(>|\btee\b|\bsed\s+-[a-z]*i|\bcp\b|\bmv\b|\brm\b|\bln\b|\binstall\b|\bdd\b|\bperl\s+-[a-z]*i|\bpython3?\b|\bnode\b|\bruby\b|\bchmod\b|\bchown\b|\btruncate\b|\bgit\s+(apply|checkout|restore))/i
 
@@ -85,6 +85,9 @@ export const riskOf = (tool: string, input: unknown): string | undefined => {
     return PROTECTED_PATH.test(path) ? '設定・規約ファイルの変更' : undefined
   }
   if (tool.startsWith('mcp__')) {
+    if (tool === 'mcp__task-checkpoint__checkpoint' && (i.op === 'conditions' || i.op === 'review_reason')) {
+      return 'Goal の検証条件・変更理由の記録'
+    }
     const name = tool.split('__').pop() ?? ''
     return MCP_WRITE.test(name) ? '外部サービスへの書き込み' : undefined
   }

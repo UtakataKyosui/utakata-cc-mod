@@ -1,9 +1,9 @@
-import { aelRequired } from './ael'
+import { aelRequired, isAelCheck } from './ael'
 import { goalDir, type GoalState } from './index'
 import { reviewBlock } from './review'
 
 type Condition = GoalState['conditions'][number]
-type Snapshot = { codeHash: string; specHash: string; fingerprint: string }
+export type Snapshot = { codeHash: string; specHash: string; fingerprint: string; head: string; untracked: string[] }
 export const HOST_LIMIT = 'Claude Code の turn.complete は回答を止められません。Goal の完了は checkpoint の判定で制御します。'
 
 async function git($: any, args: string[], stdin = ''): Promise<string> {
@@ -38,9 +38,11 @@ export async function snapshot($: any): Promise<Snapshot | null> {
       if (!path || !/ [ADMT]$/.test(meta)) return null
       changes.push({ path, meta })
     }
-    const others = fields(await git($, ['ls-files', '--others', '--exclude-standard', '-z']))
+    // AEL creates .ael/.gen on demand from the CLI's built-in schema.
+    const excludeAelCache = ':(top,exclude).ael/.gen/**'
+    const others = fields(await git($, ['ls-files', '--others', '--exclude-standard', '-z', '--', excludeAelCache]))
     // AEL と Lean の設定がローカル専用でも、結果はその内容に依存する。
-    const localSpecs = fields(await git($, ['ls-files', '--others', '-z', '--', ...SPEC_FILES]))
+    const localSpecs = fields(await git($, ['ls-files', '--others', '-z', '--', ...SPEC_FILES, excludeAelCache]))
     for (const path of new Set([...others, ...localSpecs])) {
       changes.push({ path, meta: '?' })
     }
@@ -58,7 +60,7 @@ export async function snapshot($: any): Promise<Snapshot | null> {
     const staged = fields(await git($, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z', 'HEAD', '--']))
     const codeHash = await digest([head, staged, changes])
     const specHash = await digest([specs, lean, changedSpecs])
-    return { codeHash, specHash, fingerprint: `${codeHash}:${specHash}` }
+    return { codeHash, specHash, fingerprint: `${codeHash}:${specHash}`, head, untracked: changes.filter(c => c.meta === '?').map(c => c.path) }
   } catch {
     return null
   }
@@ -148,6 +150,7 @@ async function runTargets($: any, goal: GoalState, opts: { baseline?: boolean; t
       const result = await $.process.run(c.argv, { cwd: await $.session.root(), stdin: '', timeoutMs })
       exitCode = result.exitCode
       outcome = exitCode === 0 ? 'passed' : 'failed'
+      if (isAelCheck(c.argv) && [126, 127].includes(result.exitCode)) outcome = 'error'
     } catch (err) {
       outcome = /time.?d? ?out/i.test(String(err)) ? 'timeout' : 'error'
     }
@@ -209,11 +212,11 @@ export async function goalGate($: any, goal: GoalState, taskId?: string) {
     if (goal.workspaceTasks.some(t => t.state !== 'verified')) blocks.push('未検証の worktree あり')
     const stack = await layerBlock($, goal)
     if (stack) blocks.push(stack)
-    if (await aelRequired($) && !conditions.some(c => c.required && c.argv.length === 2 && c.argv[0] === 'ael' && c.argv[1] === 'check')) {
+    if (await aelRequired($, goal.reviewBase) && !conditions.some(c => c.required && isAelCheck(c.argv))) {
       blocks.push('必須条件 ael check が未登録')
     }
     if (now) {
-      const review = reviewBlock(goal, now.fingerprint)
+      const review = await reviewBlock($, goal, now, runs)
       if (review) blocks.push(review)
     }
   }

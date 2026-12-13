@@ -1,6 +1,6 @@
 # workers-ai-decision
 
-System One の選択は環境変数 `UTAKATA_ROUTER=workers`。外部送信にはさらに `UTAKATA_EGRESS=workers` が必要。秘密らしい入力は送信しない。
+System One の選択は環境変数 `UTAKATA_ROUTER=workers`。外部送信にはさらに `UTAKATA_EGRESS=workers` が必要。秘密らしい入力は送信しない。[既存環境の移行手順](../../shared/system-one/README.md)
 
 SubAgent の起動時に、タスクに合う model と effort を Cloudflare Workers AI の決定モデルに判断させて振り分ける。Workers AI の無料枠 (10,000 Neurons/日) の範囲に収まるよう、使用量を自分で数えて上限に近づいたら呼び出しを止める。
 
@@ -11,12 +11,12 @@ SubAgent の起動時に、タスクに合う model と effort を Cloudflare Wo
 | 既定の決定モデル | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` → `@cf/meta/llama-4-scout-17b-16e-instruct` の順 |
 | 通信先 | `https://api.cloudflare.com/client/v4/accounts/<accountId>/ai/run/<model>` |
 
-[subagent-router](../subagent-router/README.md) の判断を ollama のかわりに Cloudflare に任せる版で、ローカルに LLM を置けない環境向け。両方を入れた場合は、外側のほうが先に model を決め、内側は「model が指定済み」として何もしない。
+ローカルに LLM を置けない環境で、振り分けを Cloudflare に任せる。複数のルーターを導入している環境では `UTAKATA_ROUTER` で選択した系統が動作する。
 
 ## 無料枠の扱い
 
 - Workers AI の無料枠は 1 日 10,000 Neurons (UTC 0 時に切り替わる)。1 回の判断は、既定のモデルでおよそ 5〜10 Neurons なので、1 日に千回以上は無料枠に収まる。
-- 呼び出す前に、入力の文字数からコストを多め (1 トークン = 2 文字、出力は上限の 48 トークン) に見積もる。その日の使用量に足して `dailyNeuronBudget` (既定 8,000) を超えるなら通信せず、元の指定のまま起動する。
+- 呼び出す前に、入力の文字数からコストを多め (1 トークン = 2 文字、出力は上限の 48 トークン) に見積もる。その日の使用量に足して `dailyNeuronBudget` (既定 8,000) を超える場合は [System One の固定ルール](../../shared/system-one/README.md) で起動する。
 - 通信中の呼び出しの見積りは、使用量の書き込みが終わるまで予約として残す。応答を受け取れなかった呼び出し (タイムアウトなど) は、処理された可能性があるので見積り分を数える。
 - 成功した応答に `usage` (トークン数) があれば、価格表 ([policy.ts](hooks/policy.ts) の `PRICES`) で実測に近い値へ直して加算する。価格表にないモデルは 70B 級の価格で数える。
 - `429` かつエラーコード `3036` (無料枠の使い切り) を受けたら、その日は呼ばない。
@@ -27,7 +27,7 @@ SubAgent の起動時に、タスクに合う model と effort を Cloudflare Wo
 
 ## 動作
 
-- 失敗 (接続失敗・タイムアウト・廃止されたモデル・不正な応答・混雑) したモデルは、次の 5 回の SubAgent 起動のあいだ試さず、次のモデルへ回す。全モデルが失敗したら振り分けず、元の指定のまま起動する。
+- 失敗 (接続失敗・タイムアウト・廃止されたモデル・不正な応答・混雑) したモデルは、次の 5 回の SubAgent 起動のあいだ試さず、次のモデルへ回す。全モデルが失敗した場合は固定ルールで起動する。
 - 認証に失敗 (401/403) したら、そのセッションでは以後呼ばない。トーストで知らせる。
 - 応答は JSON モード (`response_format: json_schema`) で受け、スキーマ外の値は失敗として扱う。JSON 文字列でもオブジェクトでも読める。
 - Agent 呼び出しが model を明示している場合と fork は対象外。

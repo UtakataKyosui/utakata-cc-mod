@@ -1,6 +1,6 @@
 # agent-router
 
-System One の選択は環境変数 `UTAKATA_ROUTER=localjev`。接続先はループバック限定。
+System One の選択は環境変数 `UTAKATA_ROUTER=localjev`。接続先はループバック限定。[既存環境の移行手順](../../shared/system-one/README.md)
 
 サブエージェントと Workflow の `agent()` の起動時に、依頼内容を LocalJev（Jev 互換の `POST /v1/systemone`）でロールに分類する function hook。分類したロールに、`~/.claude/skills/agent-routing/data/roles.json` の model と effort を当てる。判定に Claude は使わない。
 
@@ -21,7 +21,7 @@ System One の選択は環境変数 `UTAKATA_ROUTER=localjev`。接続先はル�
 
 ## 併用
 
-[subagent-router](../subagent-router/README.md) とは判定が競合する。どちらも `agent.spawn` の model と `turn.step` の effort を書き換える。subagent-router は ollama、agent-router は LocalJev と roles.json で判定する。どちらか一方を入れる。
+複数のルーターを導入している環境では、`UTAKATA_ROUTER` で選択した系統が model と effort を決める。
 
 ## 書き換える範囲
 
@@ -31,7 +31,7 @@ System One の選択は環境変数 `UTAKATA_ROUTER=localjev`。接続先はル�
 | `.claude/agents/<name>.md` または `~/.claude/agents/<name>.md` があるもの | 定義に `model:` が無く、呼び出しでも未指定なら書き換える | 定義に `effort:` が無ければ書き換える |
 | fork、プラグインのエージェント（`plugin:name`）、`Explore` などの組み込み、定義の見つからないもの | 触らない | 触らない |
 
-次の場合は何も書き換えずに起動する。
+次の場合は [System One の固定ルール](../../shared/system-one/README.md) で起動する。
 
 - LocalJev に届かない、5 秒以内に応答がない、応答が壊れている
 - confidence が `confidenceThreshold` 未満
@@ -51,7 +51,7 @@ Workflow の `agent()` は `agent.spawn` を通らないため、Workflow ツー
 次の場合はスクリプトを書き換えない。
 
 - `script` を渡さない呼び出し（`name` や `scriptPath` での起動）。永続化されたスクリプトには前回差し込んだ shim が残るため、`scriptPath` での再実行は前回の振り分けのまま動く
-- `meta` を読み取れない、または判定が 1 つも得られない
+- `meta` を読み取れない、またはモデルの提案も固定ルールによる effort の引き上げも無い
 - スクリプト内の `workflow()` で呼んだ子の Workflow。子のスクリプトは `tool.call` を通らない
 
 ## 設定

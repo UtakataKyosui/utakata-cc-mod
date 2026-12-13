@@ -1,6 +1,6 @@
 # subagent-router
 
-System One の選択は環境変数 `UTAKATA_ROUTER=ollama`（既定）。接続先はループバック限定。
+System One の選択は環境変数 `UTAKATA_ROUTER=ollama`（既定）。接続先はループバック限定。[既存環境の移行手順](../../shared/system-one/README.md)
 
 SubAgent の起動時に、タスクに合う model と effort を ollama の決定モデルに判断させて振り分ける。
 
@@ -12,7 +12,7 @@ SubAgent の起動時に、タスクに合う model と effort を ollama の決
 
 - ollama の構造化出力（JSON スキーマ）で応答を縛り、スキーマ外の値は失敗として扱う。
 - 接続失敗・タイムアウト・メモリ不足による異常・不正な応答のいずれかで、次のモデルへ回す。失敗したモデルは次の 5 回の SubAgent 起動のあいだ試さない。
-- 全モデルが失敗したときは振り分けず、元の指定のまま起動する。
+- 全モデルが失敗したときは [System One の固定ルール](../../shared/system-one/README.md) で起動する。
 - model は `agent.spawn` フックで、effort は SubAgent 自身のリクエストの `turn.step` フックで適用する。
 - `tev1:0.8b` は軽すぎて、試した 8 件のうち 5 件で model を外した（ほぼ常に opus を返す）ため既定には入れていない。`models` に追記すれば使える。
 - Agent 呼び出しが model を明示している場合と fork は対象外。

@@ -16,16 +16,16 @@ export const register: Register = (on, options) => {
 
   on('agent.spawn', async ($, e, next) => {
     if (!await selected($, 'ollama', e, cfg.ollamaUrl)) return next(e)
-    if (e.fork || e.model !== undefined) return next(e)
+    if (e.fork || e.subagentType === 'fork' || e.model !== undefined) return next(e)
 
     const r = await callLocalLlm(transport($), cfg.llm, { label: 'subagent-router', prompt: buildRequest(e), schema: SCHEMA, semantic: v => toDecision(v) !== undefined }, state)
     const decision = r.ok ? toDecision(r.value) : undefined
-    if (!r.ok || decision === undefined) return next(e)
+    const route = advise($, e, decision && { ...decision, source: 'ollama' })
+    if (decision === undefined && route.risk !== 'high') return next(e)
 
-    const route = advise($, e, decision, e.subagentType)
-    const started = await next({ ...e, model: route.model })
+    const started = await next(route.model === undefined ? e : { ...e, model: route.model })
     if (started.agentId !== undefined) efforts.set(started.agentId, route.effort)
-    $.ui.toast(`subagent-router: ${r.model} → ${decision.model} / ${decision.effort}`)
+    if (r.ok && decision) $.ui.toast(`subagent-router: ${r.model} → ${route.model} / ${route.effort}`)
     return started
   })
 

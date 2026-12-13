@@ -1,5 +1,5 @@
 import { readGoal, redact, updateGoal, type GoalState, type Layer } from './goal-state'
-import { aelRequired } from './goal-state/ael'
+import { aelConfiguredAt, aelRequired, isAelCheck } from './goal-state/ael'
 
 async function run($: any, argv: string[]): Promise<string> {
   const result = await $.process.run(argv, { cwd: await $.session.root(), timeoutMs: 30_000, stdin: '' })
@@ -92,10 +92,6 @@ async function verify($: any, goal: GoalState, id: unknown, options: Record<stri
   const reset = goal.layers.map(l => l.id === id ? { ...l, verified: false } : l)
   const pending = await updateGoal($, goal, { layers: await refreshLayers($, reset) })
   await stackAvailable($)
-  const commands = ['buildCommand', 'testCommand'].map(name => command(options, name))
-  if (await aelRequired($) && !commands.some(c => c.length === 2 && c[0] === 'ael' && c[1] === 'check')) {
-    commands.push(['ael', 'check'])
-  }
   const head = await cleanHead($, layer)
   for (const base of new Set([layer.base, ...lower.map(l => l.head), ...(below ? [below.head] : [])])) {
     try {
@@ -108,6 +104,13 @@ async function verify($: any, goal: GoalState, id: unknown, options: Record<stri
   const extra = await run($, ['git', 'diff', '--name-only', '--no-renames', base, head, '--', ...layer.scope.map(s => `:(top,exclude)${s}`)])
   if (extra) throw new Error(`担当範囲外の変更がある: ${extra.slice(0, 500)}` +
     (below ? '' : '\n最下層を trunk に積み直したときは、stack_plan に新しい base を渡して再計画する'))
+  const commands = ['buildCommand', 'testCommand'].map(name => command(options, name))
+  const baseHasAel = await aelConfiguredAt($, base)
+  if (baseHasAel || await aelRequired($) || (base !== layer.base && await aelConfiguredAt($, layer.base))) {
+    if (commands.every(isAelCheck)) commands.pop()
+    else if (!commands.some(isAelCheck)) commands.push(['ael', 'check'])
+    if (baseHasAel) commands.push(['ael', 'diff', '--fail-on-breaking', '--base', base, head])
+  }
   const checks: NonNullable<Layer['checks']> = []
   for (const argv of commands) {
     const at = new Date().toISOString()
@@ -118,7 +121,13 @@ async function verify($: any, goal: GoalState, id: unknown, options: Record<stri
   const passed = checks.every(c => c.exitCode === 0) && await cleanHead($, layer) === head
   const layers = await refreshLayers($, pending.layers.map(l => l.id === id ? { ...l, head, checks, verified: passed } : l))
   await updateGoal($, pending, { layers })
-  if (!layers.find(l => l.id === id)?.verified) throw new Error(`${id}: ビルド・テスト失敗または検証中に変更。修正後に再検証する`)
+  if (!layers.find(l => l.id === id)?.verified) {
+    const last = checks.at(-1)
+    const failure = last?.exitCode && last.argv[0] === 'ael'
+      ? `ael ${last.argv[1]} が失敗 (exit ${last.exitCode})`
+      : 'ビルド・テスト失敗または検証中に変更'
+    throw new Error(`${id}: ${failure}。修正後に再検証する`)
+  }
   return `${id}: ${head} でビルド・テスト成功`
 }
 
