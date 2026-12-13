@@ -119,9 +119,15 @@ async function runTargets($: any, goal: GoalState, opts: { baseline?: boolean; t
   const owned = (e: Evidence) => targets.some(c => c.id === e.conditionId) && (!e.baseline || opts.baseline === true)
   const mine: Evidence[] = []
   let runs: Evidence[] = []
+  // 実行の世代。後から始まった実行 (別プロセスを含む) の記録は、この実行の古い結果で置き換えない。
+  const generation = new Date(await $.clock.now()).toISOString()
+  const key = (e: Evidence) => `${e.conditionId}|${e.baseline}|${e.startedAt}`
+  const newer = (e: Evidence) => owned(e) && e.startedAt > generation && !mine.some(m => key(m) === key(e))
   const save = () => locked(path, async () => {
-    const kept = (await readEvidence($, goal)).filter(e => goal.conditions.some(c => matches(goal, c, e)) && !owned(e))
-    runs = [...kept, ...mine]
+    const current = (await readEvidence($, goal)).filter(e => goal.conditions.some(c => matches(goal, c, e)))
+    const kept = current.filter(e => !owned(e) || newer(e))
+    const superseded = (m: Evidence) => kept.some(e => newer(e) && e.conditionId === m.conditionId && e.baseline === m.baseline)
+    runs = [...kept, ...mine.filter(m => !superseded(m))]
     const text = JSON.stringify({ schema: 1, runs })
     await $.fs.write(path, text)
     if (await $.fs.read(path) !== text) throw new Error('検証記録を保存できません。再実行してください')

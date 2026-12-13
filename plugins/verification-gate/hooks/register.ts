@@ -1,7 +1,7 @@
 import { register as registerAel } from './ael-contract'
 import type { Register } from 'claude-code'
 import { readGoal, type GoalState } from './goal-state'
-import { GOAL_WRITE_TOOLS, goalWriteDenied } from './goal-state/guard'
+import { GOAL_WRITE_TOOLS, goalWriteDeniedResolved } from './goal-state/guard'
 import { goalGate, HOST_LIMIT, runConditions } from './goal-state/gate'
 import {
   type Config, type Entry, type Report, type Run,
@@ -145,7 +145,7 @@ async function extract($: any, cfg: Config, llm: LlmConfig, state: LlmState, id:
 export const register: Register = (on, options) => {
   // Goal の状態と検証記録をツールで直接書かせない (#70, #71)
   on('tool.call', { tool: GOAL_WRITE_TOOLS }, async ($, e, next) => {
-    const deny = goalWriteDenied(await $.session.root(), e as unknown as Record<string, unknown>)
+    const deny = await goalWriteDeniedResolved($, e as unknown as Record<string, unknown>)
     return deny === undefined ? next(e) : { deny }
   })
   registerAel(on, options)

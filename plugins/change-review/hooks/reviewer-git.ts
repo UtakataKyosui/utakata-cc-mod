@@ -36,12 +36,39 @@ export function hardenedGit(git: ReviewerGit, filterKeys: readonly string[]): st
   return ['git', '--no-pager', '--no-optional-locks', ...config.flatMap(c => ['-c', c]), git.sub, ...noDrivers, ...args].join(' ')
 }
 
+/** 設定済みの filter ドライバーのキー。読めない・途中で切れたときは undefined。 */
+export async function filterKeys($: any): Promise<string[] | undefined> {
+  const r = await $.process.run(['git', 'config', '--name-only', '--get-regexp', '^filter\\.'], { cwd: await $.session.root(), stdin: '', timeoutMs: 10_000 })
+    .catch(() => undefined)
+  if (!r || r.isStdoutTruncated) return undefined
+  if (r.exitCode === 1 && !r.stdout.trim()) return []
+  if (r.exitCode !== 0) return undefined
+  return r.stdout.split('\n').map((l: string) => l.trim()).filter((l: string) => l !== '')
+}
+
+/** 外部コマンドを止めた git を argv で実行する。filter 設定を読めなければ undefined。 */
+export async function runHardenedGit($: any, git: ReviewerGit) {
+  const keys = await filterKeys($)
+  const command = keys && hardenedGit(git, keys)
+  if (!command) return undefined
+  return $.process.run(['sh', '-c', command], { cwd: await $.session.root(), stdin: '', timeoutMs: 30_000 }).catch(() => undefined)
+}
+
+const REVISION = /^(?:HEAD(?:~[0-9]+)?|[a-f0-9]{7,64})$/
+
 /**
- * 差分の本文を出力したときだけ「差分を確認した」とみなす (#75)。
- * git status・git log・--stat などの一覧や、任意ファイルの Read は数えない。
+ * 作業ツリーを含む差分の本文を出力したときだけ「差分を確認した」とみなす (#75)。
+ * git status・git log・--stat などの一覧、作業ツリーを含まない git show・git diff A B・--cached、任意ファイルの Read は数えない。
  */
 export const showsChanges = (git: ReviewerGit): boolean =>
-  (git.sub === 'diff' || git.sub === 'show') && !git.args.some(a => SUMMARY_ONLY.has(a))
+  git.sub === 'diff' && !git.args.some(a => SUMMARY_ONLY.has(a) || a === '--cached' || a === '--staged') &&
+  git.args.filter(a => REVISION.test(a)).length <= 1
+
+/** 見せた差分が空でないこと。空の差分や実行エラーで確認済みにしない。 */
+export async function hasChanges($: any, git: ReviewerGit): Promise<boolean> {
+  const r = await runHardenedGit($, { sub: 'diff', args: [...git.args.filter(a => REVISION.test(a)), '--quiet'] })
+  return r?.exitCode === 1
+}
 
 const TEST_PATH = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec|itest)\.[cm]?[jt]sx?$|_test\.(go|py|rs)$|(^|\/)test_[^/]+\.py$/
 

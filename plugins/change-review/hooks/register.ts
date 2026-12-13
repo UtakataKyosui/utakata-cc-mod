@@ -36,17 +36,8 @@ import {
   precheckTool,
 } from './policy'
 import { type LlmTransport, callLocalLlm, createLlmState, readLlmConfig } from './local-llm'
-import { GOAL_WRITE_TOOLS, goalWriteDenied } from './goal-state/guard'
-import { hardenedGit, parseReviewerGit, showsChanges } from './reviewer-git'
-
-/** 設定済みの filter ドライバーのキー。読めなければ undefined。 */
-async function filterKeys($: any): Promise<string[] | undefined> {
-  const r = await $.process.run(['git', 'config', '--name-only', '--get-regexp', '^filter\\.'], { cwd: await $.session.root(), timeoutMs: 10_000 })
-    .catch(() => undefined)
-  if (r?.exitCode === 1 && !r.stdout.trim()) return []
-  if (r?.exitCode !== 0) return undefined
-  return r.stdout.split('\n').map((l: string) => l.trim()).filter((l: string) => l !== '')
-}
+import { GOAL_WRITE_TOOLS, goalWriteDeniedResolved } from './goal-state/guard'
+import { filterKeys, hardenedGit, hasChanges, parseReviewerGit, showsChanges } from './reviewer-git'
 
 const transport = ($: any): LlmTransport => ({
   fetch: (url, init) => $.http.fetch(url, init),
@@ -64,7 +55,7 @@ export const register: Register = (on, options) => {
   const tickets = new Map<string, GoalState>()
   const inspected = new Set<string>()
   on('tool.call', { tool: GOAL_WRITE_TOOLS }, async ($, e, next) => {
-    const deny = goalWriteDenied(await $.session.root(), e as unknown as Record<string, unknown>)
+    const deny = await goalWriteDeniedResolved($, e as unknown as Record<string, unknown>)
     return deny === undefined ? next(e) : { deny }
   })
   on('prompt.submit', async ($, e, next) => {
@@ -201,7 +192,7 @@ export const register: Register = (on, options) => {
         call = { ...e, command } as typeof e
       }
       const done = await next(call)
-      if (!done.deny && git && showsChanges(git)) inspected.add(e.agentId)
+      if (!done.deny && git && showsChanges(git) && await hasChanges($, git)) inspected.add(e.agentId)
       return done
     }
     if (tool === 'Write' || tool === 'Edit' || tool === 'NotebookEdit') {

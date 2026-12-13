@@ -1,7 +1,7 @@
 // #64 の監査で見つかった #70〜#75 の再現手順を、修正後の振る舞いとして固定する。
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cliHost } from '../../scripts/goal-gate'
@@ -15,6 +15,11 @@ const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio:
 const put = (path: string, text: string) => {
   mkdirSync(join(root, path, '..'), { recursive: true })
   writeFileSync(join(root, path), text)
+}
+// プロセスを実際に起動する。リンクの解決や git の実行を確かめる。
+const real = (argv: readonly string[], init?: { stdin?: string }) => {
+  const r = spawnSync(argv[0]!, argv.slice(1), { cwd: root, input: init?.stdin ?? '', timeout: 30_000 })
+  return { exitCode: r.status ?? 1, stdout: r.stdout?.toString() ?? '', stderr: r.stderr?.toString() ?? '' }
 }
 const task = { id: 't', title: '修正', deps: [], status: 'done' as const, artifacts: [], note: '', updatedAt: '' }
 
@@ -44,7 +49,7 @@ const PLUGINS = [
 
 for (const plugin of PLUGINS) {
   test(`#70 #71: ${plugin.name} は証跡と Goal 状態へのツールからの直接書き込みを止める`, async () => {
-    const h = await boot([plugin])
+    const h = await boot([plugin], { proc: real })
     const evidence = '/repo/.claude/goals/g-a-1.verification.json'
     const forged = JSON.stringify({ schema: 1, runs: [{ outcome: 'passed', exitCode: 0 }] })
     for (const call of [
@@ -70,6 +75,22 @@ for (const plugin of PLUGINS) {
     }
   })
 }
+
+test('#70: .claude にリンクを張って別名のパスから Goal の状態を書き換えられない', async () => {
+  const h = await boot([PLUGINS[0]!], { proc: real })
+  h.engine.session.root = async () => root
+  symlinkSync(join(root, '.claude'), join(root, 'goal-dir'))
+  for (const call of [
+    { tool: 'Bash', command: 'ln -s .claude goal-dir' },
+    { tool: 'Write', file_path: 'goal-dir/goals/g-a-1.json', content: '{}' },
+    { tool: 'Write', file_path: join(root, 'goal-dir/goals/new/x.json'), content: '{}' },
+  ]) {
+    const r = await h.toolCall(call)
+    expect([call.tool, r.reached]).toEqual([call.tool, 0])
+  }
+  expect((await h.toolCall({ tool: 'Write', file_path: 'goal-dir/settings.json', content: '{}' })).reached).toBe(1)
+  expect((await h.toolCall({ tool: 'Write', file_path: 'src/new/a.ts', content: 'x' })).reached).toBe(1)
+})
 
 test('#72: review 欄の無い Goal はレビュー未実施として完了を止め、新しい Goal は pending から始まる', async () => {
   const $ = cliHost(root)
@@ -146,11 +167,7 @@ test('#74: レビュアーの git は diff.external・textconv・fsmonitor・fil
 })
 
 test('#75: git status・git log・Read だけではレビュー済みにならず、削除したテストに触れない報告は合格にしない', async () => {
-  const run = (argv: readonly string[], init?: { stdin?: string }) => {
-    const r = spawnSync(argv[0]!, argv.slice(1), { cwd: root, input: init?.stdin ?? '', timeout: 30_000 })
-    return { exitCode: r.status ?? 1, stdout: r.stdout?.toString() ?? '', stderr: r.stderr?.toString() ?? '' }
-  }
-  const h = await boot([{ name: 'change-review', dir: 'change-review/hooks/register.ts', options: { maxReReviews: 10 } }], { proc: run })
+  const h = await boot([{ name: 'change-review', dir: 'change-review/hooks/register.ts', options: { maxReReviews: 10 } }], { proc: real })
   const { goal } = await runGoalCommand(h.engine, '修正', async () => ({}))
   await updateGoal(h.engine, goal!, { tasks: [task], conditions: [{ id: 'ok', taskId: 't', argv: ['true'], required: true }], conditionRevision: 1 })
   put('src.txt', 'v2')
@@ -174,6 +191,10 @@ test('#75: git status・git log・Read だけではレビュー済みになら�
 
   const stat = await review([{ tool: 'Bash', command: 'git diff --stat HEAD' }], clean)
   expect(stat.review.status).toBe('failed')
+
+  for (const command of ['git show HEAD', 'git diff HEAD HEAD', 'git diff --cached HEAD']) {
+    expect([command, (await review([{ tool: 'Bash', command }], clean)).review.status]).toEqual([command, 'failed'])
+  }
 
   const read = await review([{ tool: 'Bash', command: 'git diff HEAD' }], clean)
   expect(read.review).toMatchObject({ status: 'passed', reason: '指摘なし' })
