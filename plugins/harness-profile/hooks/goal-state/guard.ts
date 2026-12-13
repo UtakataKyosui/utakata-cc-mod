@@ -3,6 +3,9 @@
 // Bash の判定は文字列による推測で、変数展開や別言語経由の書き込みまでは見抜けない。
 
 const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+
+/** goalWriteDenied が見るツール。tool.call の matcher に使う。 */
+export const GOAL_WRITE_TOOLS = /^(?:Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__.+)$/
 const MCP_WRITE = /(write|edit|create|update|delete|remove|move|rename|copy|upload|save|put|patch|append)/i
 const BASH_PATH = /\.claude\W{0,3}goals/i
 const BASH_PARTS = [/\.claude(?![\w-])/i, /(^|[^\w.-])goals(?![\w-])/i]

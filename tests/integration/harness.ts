@@ -132,7 +132,7 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
   const engines = new Map(specs.map(s => [s.name, makeEngine(s.name)]))
 
   async function dispatch(event: string, input: any, bottom: Fn): Promise<any> {
-    const chain = (hooks.get(event) ?? []).filter(h => h.matcher === undefined || Object.entries(h.matcher).every(([k, v]) => input[k] === v))
+    const chain = (hooks.get(event) ?? []).filter(h => h.matcher === undefined || Object.entries(h.matcher).every(([k, v]) => v instanceof RegExp ? typeof input[k] === 'string' && v.test(input[k] as string) : input[k] === v))
     const run = async (i: number, e: any): Promise<any> => {
       const hook = chain[i]
       if (hook === undefined) return bottom(e)

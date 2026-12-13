@@ -36,7 +36,7 @@ import {
   precheckTool,
 } from './policy'
 import { type LlmTransport, callLocalLlm, createLlmState, readLlmConfig } from './local-llm'
-import { goalWriteDenied } from './goal-state/guard'
+import { GOAL_WRITE_TOOLS, goalWriteDenied } from './goal-state/guard'
 import { hardenedGit, parseReviewerGit, showsChanges } from './reviewer-git'
 
 /** 設定済みの filter ドライバーのキー。読めなければ undefined。 */
@@ -63,7 +63,7 @@ export const register: Register = (on, options) => {
   const reviewers = new Set<string>()
   const tickets = new Map<string, GoalState>()
   const inspected = new Set<string>()
-  on('tool.call', async ($, e, next) => {
+  on('tool.call', { tool: GOAL_WRITE_TOOLS }, async ($, e, next) => {
     const deny = goalWriteDenied(await $.session.root(), e as unknown as Record<string, unknown>)
     return deny === undefined ? next(e) : { deny }
   })
