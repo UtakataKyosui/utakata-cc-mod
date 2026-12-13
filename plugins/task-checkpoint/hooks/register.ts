@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 import { clean, goalIndex, readGoal, runGoalCommand, updateGoal, validConditions, type GoalState } from './goal-state'
 import { withAel } from './goal-state/ael'
+import { GOAL_WRITE_TOOLS, goalWriteDeniedResolved } from './goal-state/guard'
 import { goalGate, HOST_LIMIT } from './goal-state/gate'
 import {
   type Body,
@@ -216,7 +217,7 @@ async function setConditions($: any, raw: unknown, reason: unknown) {
   const saved = await updateGoal($, goal, {
     conditions, conditionRevision: goal.conditionRevision + 1, phase: 'implementing',
     tasks: goal.tasks.map(t => t.status === 'done' ? { ...t, status: 'needs_recheck' } : t),
-    ...(changed ? { review: { fingerprint: '', conditions: JSON.stringify(conditions), status: 'pending' as const, attempts: 0, reason: note } } : {}),
+    ...(changed ? { review: { fingerprint: '', conditions: JSON.stringify(conditions), status: 'pending' as const, attempts: goal.review?.attempts ?? 0, reason: note } } : {}),
   })
   return `${summary(saved)}。verify_run で検証する${changed ? '。変更理由の独立レビューが必要' : ''}`
 }
@@ -289,6 +290,11 @@ async function runCommand($: any, rt: Runtime, args: string): Promise<string> {
 }
 
 export const register: Register = (on, options) => {
+  // Goal の状態と検証記録をツールで直接書かせない (#70, #71)
+  on('tool.call', { tool: GOAL_WRITE_TOOLS }, async ($, e, next) => {
+    const deny = await goalWriteDeniedResolved($, e as unknown as Record<string, unknown>)
+    return deny === undefined ? next(e) : { deny }
+  })
   const rt: Runtime = { cfg: readConfig(options), cache: undefined, queue: Promise.resolve() }
 
   on('session.start', async ($, e, next) => {

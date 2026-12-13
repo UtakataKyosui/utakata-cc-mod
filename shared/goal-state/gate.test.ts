@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cliHost, main } from '../../scripts/goal-gate'
-import { runGoalCommand, updateGoal, type GoalState } from './index'
-import { goalGate, readEvidence, runConditions } from './gate'
+import { readGoal, runGoalCommand, updateGoal, type GoalState } from './index'
+import { goalGate, readEvidence, runConditions, snapshot } from './gate'
 
 let dir: string
 let host: ReturnType<typeof cliHost>
@@ -31,9 +31,19 @@ beforeEach(async () => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
+/** 現在の差分と条件でレビュー済みにする。レビューそのものは change-review の試験で扱う。 */
+const reviewed = async () => {
+  const current = (await readGoal(host))!
+  const now = (await snapshot(host))!
+  goal = await updateGoal(host, current, { review: {
+    status: 'passed', attempts: 1, conditions: JSON.stringify(current.conditions), fingerprint: now.fingerprint, reason: '指摘なし',
+  } })
+}
+
 test('CLI と Mod で同じ条件・コード・仕様を照合し、変更前の成功を受理しない', async () => {
   expect((await goalGate(host, { ...goal, conditions: [] })).reason).toContain('未登録')
   expect((await main(['check'], host)).reason).toContain('未実行')
+  await reviewed()
   const success = await main(['run'], host)
   expect(success.ok).toBe(true)
   expect((await goalGate(host, goal)).ok).toBe(true)
@@ -47,10 +57,12 @@ test('CLI と Mod で同じ条件・コード・仕様を照合し、変更前�
   expect((await goalGate(host, { ...goal, conditions: [{ ...unit, argv: ['true'] }] })).ok).toBe(false)
   write('src.txt', 'different')
   expect((await main(['check'], host)).reason).toContain('再変更')
+  await reviewed()
   expect((await main(['run'], host)).ok).toBe(true)
   write('.gitignore', '.ael/\n')
   mkdirSync(join(dir, '.ael'))
   write('.ael/rule.k', 'v1')
+  await reviewed()
   const first = await main(['run'], host)
   expect(first.ok).toBe(true)
   write('.ael/rule.k', 'v2')

@@ -12,7 +12,7 @@ export const TARGETS = [
 function bundled(plugin: string) {
   const files = ['index.ts', 'schema.ts']
   if (['task-checkpoint', 'verification-gate', 'change-review', 'harness-profile', 'stack-pr'].includes(plugin)) {
-    files.push('ael.ts', 'gate.ts', 'review.ts')
+    files.push('ael.ts', 'gate.ts', 'guard.ts', 'review.ts')
   }
   return files
 }
