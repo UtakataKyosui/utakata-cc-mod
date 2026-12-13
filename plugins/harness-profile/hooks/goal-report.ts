@@ -12,7 +12,7 @@ export async function doctor($: any, timeoutMs: number) {
   const installed = Object.values(routers).filter(name => enabled(name) === 'ok')
   const lines = ['Goal 診断', 'ルーター: ' + (Object.hasOwn(routers, active) ? active + ' / ' + enabled(routers[active]!) : '無効')]
   if (installed.length > 1) lines.push('複数ルーター有効（選択した1系統のみ使用）: ' + installed.join(', '))
-  if (['gemini', 'workers'].includes(active) && await $.env.get('UTAKATA_EGRESS') !== active) lines.push('外部送信は無効')
+  if (['gemini', 'workers'].includes(active) && await $.env.get('UTAKATA_EGRESS').catch(() => undefined) !== active) lines.push('外部送信は無効')
   for (const name of ['goal-orchestrator', 'task-checkpoint', 'execution-budget', 'verification-gate', 'change-review', 'stack-pr', 'workspace-isolation', 'trust-boundary', 'approval-guard']) {
     lines.push(name + ': ' + enabled(name))
   }

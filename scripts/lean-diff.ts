@@ -46,6 +46,9 @@ export function runDiff(id: string, root = process.cwd()) {
     !/^[\w.]+$/.test(entry.symbol ?? '') || !/^[a-zA-Z][\w-]*$/.test(entry.target ?? '') ||
     !spec.theorems.includes(entry.safety) || !spec.theorems.includes(entry.capability) || entry.safety === entry.capability)
     throw new Error('関数・Lean定義・安全性/能力定理・アダプターの対応が不正です')
+  // Lean 定義との対応は lake 側の検査に任せ、ここでは関数名が対象ファイルにあることだけ確かめる。
+  if (!new RegExp(`(^|[^\\w$])${entry.symbol.split('.').pop()}([^\\w$]|$)`).test(read(entry.source)))
+    throw new Error(`${entry.symbol} が ${entry.source} に見つかりません`)
   const inputs = samples(entry.seed, entry.boundaries, entry.count)
   const stdin = Buffer.from(inputs.join('\n') + '\n')
   function invoke(cmd: string[], cwd: string) {
