@@ -50,6 +50,8 @@
 
 世代が競合した場合は `/checkpoint show` で読み直す。書き込み失敗や破損では元ファイルを退避し、同じ ID の直前の保存内容 `.json.bak` を確認してから復元し、`/checkpoint reconcile` と再検証を行う。未知のスキーマ版は対応する Mod に更新する。複数プロセス間の排他ロックはないので、別セッションから同時に同じ Goal を編集しない。
 
+`.claude/goals` の Goal 状態と証跡は Mod だけが書く。Write・Edit・NotebookEdit、書き込み系の MCP ツール、`.claude` と `goals` に触れる Bash は拒否する。状態は checkpoint、検証は `verify_run` で更新する。Bash の判定はコマンド文字列による推測で、完全ではない。
+
 ## 復元と保存
 
 起動時と対象のCompaction後に照合する。保存されたrunningはneeds_recheckへ戻し、成果物の変更・欠落等を診断する。プロンプトには未完了タスクを優先して設定件数まで載せる。

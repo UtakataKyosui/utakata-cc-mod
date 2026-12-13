@@ -107,6 +107,11 @@ export type GoalState = {
   budget?: Budget
 }
 
+/** Goal 作成時のレビュー欄。change-review:reviewer の結果だけが passed にできる。 */
+export const PENDING_REVIEW: NonNullable<GoalState['review']> = {
+  status: 'pending', attempts: 0, conditions: '', fingerprint: '', reason: '独立レビュー未実施',
+}
+
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string')
 export const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 export const goalId = (v: unknown): v is string => typeof v === 'string' && /^g-[a-z0-9]+-[a-z0-9]+$/.test(v)

@@ -106,7 +106,11 @@ test('Goal: checkpoint の条件だけを実行し、再変更時は完了保留
   }))
   expect((await define($)).deny).toContain('checkpoint')
   expect((await call($, STATUS)).result).toContain('未実行')
-  expect((await call($, RUN)).result).toContain('完了可能')
+  // review 欄の無い Goal は、条件が成功してもレビュー未実施として完了を保留する (#72)
+  const ran = (await call($, RUN)).result
+  expect(ran).toContain('unit (必須): 成功')
+  expect(ran).toContain('完了保留')
+  expect(ran).toContain('独立レビュー未実施')
   expect(s.files.get(dir + '/' + id + '.verification.json')).not.toContain('private data')
   s.tree = 'dirty'
   expect((await call($, STATUS)).result).toContain('再変更')

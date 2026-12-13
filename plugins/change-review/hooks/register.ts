@@ -36,6 +36,17 @@ import {
   precheckTool,
 } from './policy'
 import { type LlmTransport, callLocalLlm, createLlmState, readLlmConfig } from './local-llm'
+import { goalWriteDenied } from './goal-state/guard'
+import { hardenedGit, parseReviewerGit, showsChanges } from './reviewer-git'
+
+/** 設定済みの filter ドライバーのキー。読めなければ undefined。 */
+async function filterKeys($: any): Promise<string[] | undefined> {
+  const r = await $.process.run(['git', 'config', '--name-only', '--get-regexp', '^filter\\.'], { cwd: await $.session.root(), timeoutMs: 10_000 })
+    .catch(() => undefined)
+  if (r?.exitCode === 1 && !r.stdout.trim()) return []
+  if (r?.exitCode !== 0) return undefined
+  return r.stdout.split('\n').map((l: string) => l.trim()).filter((l: string) => l !== '')
+}
 
 const transport = ($: any): LlmTransport => ({
   fetch: (url, init) => $.http.fetch(url, init),
@@ -52,6 +63,10 @@ export const register: Register = (on, options) => {
   const reviewers = new Set<string>()
   const tickets = new Map<string, GoalState>()
   const inspected = new Set<string>()
+  on('tool.call', async ($, e, next) => {
+    const deny = goalWriteDenied(await $.session.root(), e as unknown as Record<string, unknown>)
+    return deny === undefined ? next(e) : { deny }
+  })
   on('prompt.submit', async ($, e, next) => {
     const goal = await requireReview($).catch(() => undefined)
     if (!goal || goal.phase === 'done') return next(e)
@@ -160,7 +175,7 @@ export const register: Register = (on, options) => {
     const ticket = tickets.get(e.agentId)
     if (ticket) {
       tickets.delete(e.agentId)
-      await finishReview($, ticket, parsed, !inspected.delete(e.agentId) || e.isAborted || e.reason !== 'answer')
+      await finishReview($, ticket, parsed, !inspected.delete(e.agentId) || e.isAborted || e.reason !== 'answer', e.answer)
     }
     state = { ...state, severe: parsed.problems.length > 0 ? undefined : parsed.findings.filter(severe).length }
     const note = reportNote(parsed)
@@ -171,12 +186,16 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined || !reviewers.has(e.agentId)) return next(e)
     const tool = e.tool as string
     if (tickets.has(e.agentId)) {
-      const command = (e as unknown as { command?: string }).command
-      const git = tool === 'Bash' && typeof command === 'string' &&
-        /^git (?:diff|show|status|log)(?: (?:HEAD(?:~[0-9]+)?|[a-f0-9]{7,64}|--(?:staged|cached|stat|name-only|oneline|short|no-ext-diff|no-textconv)))*$/.test(command)
+      const git = tool === 'Bash' ? parseReviewerGit((e as unknown as { command?: unknown }).command) : undefined
       if (!git && !['Read', 'Grep', 'Glob'].includes(tool)) return { deny: 'Goal レビューは読み取り専用です。' }
-      const done = await next(e)
-      if (!done.deny && (git || tool === 'Read')) inspected.add(e.agentId)
+      let call = e
+      if (git) {
+        const command = hardenedGit(git, (await filterKeys($)) ?? ['?'])
+        if (command === undefined) return { deny: 'git の filter 設定を確認できないため、Goal レビューでは git を実行できません。' }
+        call = { ...e, command } as typeof e
+      }
+      const done = await next(call)
+      if (!done.deny && git && showsChanges(git)) inspected.add(e.agentId)
       return done
     }
     if (tool === 'Write' || tool === 'Edit' || tool === 'NotebookEdit') {

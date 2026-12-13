@@ -1,4 +1,4 @@
-import { clean, count, goalId, type GoalState, validGoal } from './schema'
+import { clean, count, goalId, type GoalState, PENDING_REVIEW, validGoal } from './schema'
 export * from './schema'
 
 type Current = { schema: 1; revision: number; id: string | null; history: string[] }
@@ -103,6 +103,7 @@ export async function runGoalCommand($: any, args: string, next: () => Promise<a
       selected = {
         schema: 1, id, revision: 1, objective: clean(args, 1000), phase: 'planning',
         conditionRevision: 0, conditions: [], tasks: [], issues: [], workspaceTasks: [], layers: [],
+        review: { ...PENDING_REVIEW },
       }
       await save($, id, undefined, selected)
       history = [...history, id]

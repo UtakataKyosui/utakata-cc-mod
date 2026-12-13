@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 import { clean, goalIndex, readGoal, runGoalCommand, updateGoal, validConditions, type GoalState } from './goal-state'
 import { withAel } from './goal-state/ael'
+import { goalWriteDenied } from './goal-state/guard'
 import { goalGate, HOST_LIMIT } from './goal-state/gate'
 import {
   type Body,
@@ -289,6 +290,11 @@ async function runCommand($: any, rt: Runtime, args: string): Promise<string> {
 }
 
 export const register: Register = (on, options) => {
+  // Goal の状態と検証記録をツールで直接書かせない (#70, #71)
+  on('tool.call', async ($, e, next) => {
+    const deny = goalWriteDenied(await $.session.root(), e as unknown as Record<string, unknown>)
+    return deny === undefined ? next(e) : { deny }
+  })
   const rt: Runtime = { cfg: readConfig(options), cache: undefined, queue: Promise.resolve() }
 
   on('session.start', async ($, e, next) => {

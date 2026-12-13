@@ -169,12 +169,14 @@ export async function boot(specs: readonly Spec[], overrides: Partial<World> = {
       (await dispatch('prompt.compose', {}, () => ({ sections: [{ id: 'base', text: 'base', scope: 'session' }] }))).sections as { id: string; text: string }[],
     toolCall: (input: { tool: string } & Record<string, unknown>) => {
       let reached = 0
+      const seen: any[] = []
       history.push({ type: 'tool_use', name: input.tool })
-      const r = dispatch('tool.call', input, () => {
+      const r = dispatch('tool.call', input, (e: unknown) => {
         reached++
+        seen.push(e)
         return { result: 'ok', text: 'ok' }
       })
-      return r.then(v => ({ ...v, reached }))
+      return r.then(v => ({ ...v, reached, seen }))
     },
     command: (command: string, args: string) => dispatch('command.run', { command, args }, () => ({ text: 'builtin' })),
     submit: (text: string, extra: Record<string, unknown> = {}) => dispatch('prompt.submit', { text, ...extra }, (e: unknown) => e),
