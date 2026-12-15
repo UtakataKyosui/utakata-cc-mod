@@ -1,0 +1,10 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "task-flow-haiku",
+  "version": "0.1.0",
+  "description": "ざっくりしたタスクを、ローカルLLMを使わずに Haiku の SubAgent で具体化し、メインエージェントと調査・実装・レビュー・定式化の SubAgent で進める。ライブラリを使うか自前で作るかの判断が要るときは、機能調査を観点ごとに記録してから進める",
+  "types": "./types/index.d.ts",
+  "author": { "name": "UtakataKyosui" },
+  "repository": "https://github.com/UtakataKyosui/utakata-cc-mod",
+  "license": "MIT"
+}
