@@ -2,61 +2,29 @@
 //   bun test ./tests/integration/combinations.itest.ts
 import { describe, expect, test } from 'bun:test'
 import { boot, ids } from './harness'
-import { ANSWER, BROKEN, COMPACT, CTX, FINDER, GOAL, NOTION, ROUTER, RUST, SC, installed, notionWorld, ollamaOk, writesOf } from './fixtures'
+import { ANSWER, BROKEN, COMPACT, FINDER, GOAL, NOTION, ROUTER, RUST, SC, installed, notionWorld, ollamaOk, writesOf } from './fixtures'
 
 const DONE = { messages: [{ role: 'user', text: '要約', toolUses: [] }], tokensBefore: 130000, tokensAfter: 8000 }
 const NO_URL = { tool: 'Write', file_path: '/repo/report.md', content: '出典のない調査メモ' }
 const WITH_URL = { ...NO_URL, content: '調査メモ\n出典: https://example.com/doc' }
 
-describe('ctxpack-fetch と source-citation', () => {
-  test('source-citation を外側にすると、fetch_page で調べた後の出典なし書き込みを拒否する', async () => {
-    const h = await boot([SC, CTX], { proc: installed(['ctxpack'], argv => (argv[0] === 'ctxpack' ? { exitCode: 0, stdout: '# ページ', stderr: '' } : undefined as never)) })
+describe('rustxng-mcp と source-citation', () => {
+  // rustxng-mcp は MCP サーバーだけを登録するプラグインで、hook を持たない。
+  // 調査として数えられるかは、MCP ツール名 (mcp__plugin_rustxng-mcp_rustxng__*) だけで決まる。
+  test.each(['search', 'read_page', 'scrape_page'])('rustxng の %s で調べた後の出典なし書き込みを拒否する', async name => {
+    const h = await boot([SC], { proc: installed([]) })
     await h.start()
-    expect(h.tools).toEqual(['fetch_page'])
-    expect(ids(await h.compose())).toEqual(['base', 'ctxpack-fetch:guidance', 'source-citation:guidance'])
-
     expect((await h.toolCall(NO_URL)).deny).toBeUndefined()
-
-    const fetched = await h.toolCall({ tool: 'mcp__ctxpack-fetch__fetch_page', url: 'https://example.com' })
-    expect(fetched.result).toContain('# ページ')
+    await h.toolCall({ tool: `mcp__plugin_rustxng-mcp_rustxng__${name}` })
     expect((await h.toolCall(NO_URL)).deny).toContain('出典')
     expect((await h.toolCall(WITH_URL)).deny).toBeUndefined()
   })
 
-  test('WebFetch は ctxpack-fetch に拒否されても、外側の source-citation には調査として数えられる', async () => {
-    const h = await boot([SC, CTX], { proc: installed(['ctxpack']) })
+  test('WebFetch も調査として数えられる', async () => {
+    const h = await boot([SC], { proc: installed([]) })
     await h.start()
-    const r = await h.toolCall({ tool: 'WebFetch', url: 'https://example.com' })
-    expect(r.deny).toContain('fetch_page')
-    expect(r.reached).toBe(0)
-    expect((await h.toolCall(NO_URL)).deny).toContain('出典')
-  })
-
-  test('ctxpack-fetch を外側にしても、fetch_page の呼び出しが履歴に残るので出典なしの書き込みを拒否する', async () => {
-    const h = await boot([CTX, SC], { proc: installed(['ctxpack'], () => ({ exitCode: 0, stdout: '# ページ', stderr: '' })) })
-    await h.start()
-    expect((await h.toolCall(NO_URL)).deny).toBeUndefined()
-    await h.toolCall({ tool: 'mcp__ctxpack-fetch__fetch_page', url: 'https://example.com' })
-    expect((await h.toolCall(NO_URL)).deny).toContain('出典')
-    expect((await h.toolCall(WITH_URL)).deny).toBeUndefined()
-  })
-
-  test('ctxpack が無いと fetch_page は登録されず、WebFetch は通って source-citation が調査として数える', async () => {
-    const h = await boot([SC, CTX], { proc: installed([]) })
-    await h.start()
-    expect(h.tools).toEqual([])
-    expect(ids(await h.compose())).toEqual(['base', 'source-citation:guidance'])
     expect((await h.toolCall({ tool: 'WebFetch', url: 'https://example.com' })).reached).toBe(1)
     expect((await h.toolCall(NO_URL)).deny).toContain('出典')
-  })
-
-  test('ctxpack が失敗しても deny は fetch_page だけに留まり、source-citation の規則は残る', async () => {
-    const h = await boot([SC, CTX], { proc: installed(['ctxpack'], () => ({ exitCode: 2, stdout: '', stderr: 'timeout' })) })
-    await h.start()
-    const r = await h.toolCall({ tool: 'mcp__ctxpack-fetch__fetch_page', url: 'https://example.com' })
-    expect(r.deny).toContain('ctxpack failed')
-    expect((await h.toolCall(NO_URL)).deny).toContain('出典')
-    expect(ids(await h.compose())).toContain('source-citation:guidance')
   })
 })
 
@@ -161,13 +129,13 @@ describe('auto-compact と notion-knowledge', () => {
 
 describe('hook の順序・context・拒否・タイムアウト・依存先停止', () => {
   test('prompt.compose の section は先に載せたプラグインほど後ろに積まれ、載せる順を変えると逆になる', async () => {
-    const world = { proc: installed(['ctxpack', 'fd', 'rg', 'eza', 'bat']) }
-    const a = await boot([SC, CTX, FINDER], world)
-    const b = await boot([FINDER, CTX, SC], world)
+    const world = { proc: installed(['fd', 'rg', 'eza', 'bat']) }
+    const a = await boot([SC, FINDER], world)
+    const b = await boot([FINDER, SC], world)
     await a.start()
     await b.start()
-    expect(ids(await a.compose())).toEqual(['base', 'code-finder:guidance', 'ctxpack-fetch:guidance', 'source-citation:guidance'])
-    expect(ids(await b.compose())).toEqual(['base', 'source-citation:guidance', 'ctxpack-fetch:guidance', 'code-finder:guidance'])
+    expect(ids(await a.compose())).toEqual(['base', 'code-finder:guidance', 'source-citation:guidance'])
+    expect(ids(await b.compose())).toEqual(['base', 'source-citation:guidance', 'code-finder:guidance'])
   })
 
   test('prompt.submit の context は複数プラグインの追加がすべて残る', async () => {
@@ -199,7 +167,7 @@ describe('hook の順序・context・拒否・タイムアウト・依存先停�
   })
 
   test('外部ツールがすべて無い環境でも、依存のないプラグインは通常どおり動く', async () => {
-    const h = await boot([SC, CTX, FINDER, RUST, ROUTER, NOTION(), GOAL, COMPACT], { proc: installed([]) })
+    const h = await boot([SC, FINDER, RUST, ROUTER, NOTION(), GOAL, COMPACT], { proc: installed([]) })
     await h.start()
     expect(h.tools).toEqual([])
     expect(ids(await h.compose())).toEqual(['base', 'auto-compact:handoff', 'source-citation:guidance'])

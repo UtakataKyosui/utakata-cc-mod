@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Spec, type World, boot } from '../../tests/integration/harness'
 import { installed } from '../../tests/integration/fixtures'
-import { type EvalCase, type LogInput, type SearchInput, type WebInput, loadFixture } from './cases'
+import { type EvalCase, type LogInput, type SearchInput, loadFixture } from './cases'
 import { countDistractors, judge, judgeAll } from './judge'
 import type { MockHttp } from './mock-ollama'
 import { type Condition, type EvalRecord, type Kind, type Source, type Warmth, SCHEMA_VERSION } from './schema'
@@ -57,17 +57,6 @@ const ADAPTERS: Record<Kind, Adapter> = {
       run: (h, c) => h.toolCall({ tool: 'mcp__code-finder__search_code', ...(c.input as SearchInput), raw: true }),
     },
     applied: t => t.includes('[ローカルLLMによる絞り込み'),
-  },
-  web: {
-    plugin: 'ctxpack-fetch',
-    dir: 'ctxpack-fetch/hooks/register.ts',
-    proc: (_c, fixture) => installed(['ctxpack'], argv => (argv[0] === 'ctxpack' ? out(fixture) : fail)),
-    first: (h, c) => h.toolCall({ tool: 'mcp__ctxpack-fetch__fetch_page', ...(c.input as WebInput) }),
-    followUp: {
-      step: 'fetch_page を full: true で再実行',
-      run: (h, c) => h.toolCall({ tool: 'mcp__ctxpack-fetch__fetch_page', ...(c.input as WebInput), full: true }),
-    },
-    applied: t => t.includes('抽出: ローカルLLMが'),
   },
   log: {
     plugin: 'verification-gate',

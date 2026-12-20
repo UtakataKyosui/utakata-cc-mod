@@ -24,7 +24,7 @@ export const PLUGINS: readonly PluginSpec[] = [
   { name: 'workspace-isolation', needs: { cli: ['git'] } },
   { name: 'auto-compact', needs: {} },
   { name: 'code-finder', needs: { cli: ['fd', 'rg'], llmMode: true } },
-  { name: 'ctxpack-fetch', needs: { cli: ['ctxpack'], llmMode: true } },
+  { name: 'rustxng-mcp', needs: { cli: ['rustxng'] } },
   { name: 'subagent-router', needs: { ollama: true } },
   { name: 'notion-knowledge', needs: { cli: ['ntn'], ollama: true, notion: true } },
   { name: 'advanced-rust-cli', needs: { cli: ['eza', 'bat', 'fd', 'rg'] } },
@@ -41,7 +41,7 @@ const STANDARD = [
   'workspace-isolation',
   'auto-compact',
   'code-finder',
-  'ctxpack-fetch',
+  'rustxng-mcp',
 ]
 
 export const PROFILES: Record<ProfileName, { summary: string; plugins: readonly string[]; /** llmMode が off 以外であることを期待する。 */ expectLlm?: boolean }> = {

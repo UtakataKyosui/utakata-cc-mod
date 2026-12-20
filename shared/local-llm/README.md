@@ -12,7 +12,7 @@ bun run scripts/sync-local-llm.ts --check  # ずれていれば終了コード 1
 ```
 
 - 同梱するのは実行時のソース (`config.ts` `schema.ts` `call.ts` `candidates.ts` `index.ts`) だけで、`*.test.ts`・README・`user-config.json` は含めない。
-- 同梱先の plugin は [scripts/sync-local-llm.ts](../../scripts/sync-local-llm.ts) の `TARGETS` 配列で管理する。plugin を増やすときはここへ足して同期する。現在は subagent-router / code-finder / ctxpack-fetch / verification-gate / change-review。
+- 同梱先の plugin は [scripts/sync-local-llm.ts](../../scripts/sync-local-llm.ts) の `TARGETS` 配列で管理する。plugin を増やすときはここへ足して同期する。現在は subagent-router / code-finder / verification-gate / change-review。
 - コピーが正本とずれていると `pnpm run test:integration` ([local-llm-sync.itest.ts](../../tests/integration/local-llm-sync.itest.ts)) が失敗する。コピーは直接編集せず、正本を直して同期する。
 - 基盤自体のテストは `pnpm run test:shared` (`bun test ./shared`)。通信はモックで、ollama は不要。
 - plugin のテスト (`claude-code/testing`) で `$.http.fetch` を使うときは `mock.clock(on)` が必要。無いと sleep が先に解決して timeout 扱いになる。

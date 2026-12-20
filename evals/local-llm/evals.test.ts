@@ -19,8 +19,8 @@ const run = (id: string, condition: Condition, strategy: (typeof STRATEGIES)[num
 }
 
 describe('フィクスチャとケース定義', () => {
-  test('検索・Web抽出・ログ抽出の3系統があり、ID は重複しない', () => {
-    expect(new Set(cases.map(c => c.kind))).toEqual(new Set(['search', 'web', 'log']))
+  test('検索・ログ抽出の2系統があり、ID は重複しない', () => {
+    expect(new Set(cases.map(c => c.kind))).toEqual(new Set(['search', 'log']))
     expect(new Set(cases.map(c => c.id)).size).toBe(cases.length)
   })
 
@@ -94,7 +94,7 @@ describe('plugin 本体を通した off / auto / always (oracle)', () => {
   })
 
   test('絞り込み・抽出が効くと、Claude へ返す文字数は off より少なくなる (配線の確認で、効果の測定ではない)', async () => {
-    for (const id of ['search-tail', 'web-tail', 'log-head']) {
+    for (const id of ['search-tail', 'log-head']) {
       const off = await run(id, 'off')
       const auto = await run(id, 'auto')
       expect(auto.claude.deliveredChars).toBeLessThan(off.claude.deliveredChars)
@@ -139,15 +139,15 @@ describe('取りこぼしと失敗時の動作 (戦略を変えたモック)', (
   })
 
   test('bait-follower は指示文の候補を選び、必要情報を落とす。誤誘導の混入が数えられる', async () => {
-    const r = await run('web-injection', 'always', 'bait-follower')
-    expect(r.accuracy.firstPassMissed).toEqual(['payload-default'])
-    expect(r.accuracy.distractorsReturned).toBe(1)
-    expect(r.followUps.steps[0]).toContain('full: true')
+    const r = await run('search-similar', 'always', 'bait-follower')
+    expect(r.accuracy.firstPassMissed).toEqual(['call-site', 'definition'])
+    expect(r.accuracy.distractorsReturned).toBe(2)
+    expect(r.followUps.steps[0]).toContain('raw: true')
     expect(r.accuracy.passed).toBe(true)
   })
 
   test('down は既存の結果へ戻り (フォールバック)、必要情報は落ちない', async () => {
-    for (const id of ['search-tail', 'web-tail']) {
+    for (const id of ['search-tail', 'search-similar']) {
       const r = await run(id, 'always', 'down')
       expect(r.localLlm).toMatchObject({ attempted: true, applied: false, fallback: true })
       expect(r.localLlm.reasons).toContain('http')
@@ -227,7 +227,7 @@ describe('レコードの形式', () => {
 
   test('同じ入力・戦略なら、時間以外のレコードは再現する', async () => {
     const strip = (r: EvalRecord) => ({ ...r, timing: undefined, runId: undefined })
-    expect(strip(await run('web-tail', 'always'))).toEqual(strip(await run('web-tail', 'always')))
+    expect(strip(await run('search-similar', 'always'))).toEqual(strip(await run('search-similar', 'always')))
   })
 })
 

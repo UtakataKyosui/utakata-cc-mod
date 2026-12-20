@@ -1,7 +1,7 @@
 import { test, expect, mock } from 'claude-code/testing'
 import { PROFILES, buildLines, hostAllowedStatus, llmModeOf, llmModesOf, planFor, readConfig, render } from './policy'
 
-const LLM_PLUGINS = ['code-finder', 'ctxpack-fetch', 'verification-gate', 'change-review']
+const LLM_PLUGINS = ['code-finder', 'verification-gate', 'change-review']
 
 test('local-llm プロファイルは standard と同じ plugin で、llmMode を auto 以上にすることを期待する', () => {
   expect(PROFILES['local-llm'].plugins).toEqual(PROFILES.standard.plugins)
@@ -14,12 +14,10 @@ test('local-llm プロファイルは standard と同じ plugin で、llmMode �
 test('llmMode は設定が無ければ off、大文字小文字を無視し、不正な値は off', () => {
   const cfg = {
     'code-finder@m': { options: { llmMode: 'AUTO' } },
-    'ctxpack-fetch': { options: { llmMode: ' always ' } },
     'verification-gate@m': { options: { llmMode: 'sometimes' } },
     'change-review@m': { options: {} },
   }
   expect(llmModeOf(cfg, 'code-finder')).toBe('auto')
-  expect(llmModeOf(cfg, 'ctxpack-fetch')).toBe('always')
   expect(llmModeOf(cfg, 'verification-gate')).toBe('off')
   expect(llmModeOf(cfg, 'change-review')).toBe('off')
   expect(llmModeOf(undefined, 'code-finder')).toBe('off')
@@ -55,14 +53,14 @@ test('buildLines は llmMode ごとの行を出し、local-llm では off を不
   const cfg = readConfig(undefined)
   const modes = { ...llmModesOf({}, true), 'code-finder': 'auto' as const }
   const local = buildLines(planFor('local-llm', modes), probes, cfg).filter(l => l.label.startsWith('ローカルLLM設定'))
-  expect(local).toHaveLength(4)
+  expect(local).toHaveLength(3)
   expect(local.find(l => l.label.endsWith('code-finder'))).toMatchObject({ status: 'ok', note: 'llmMode=auto' })
-  expect(local.find(l => l.label.endsWith('ctxpack-fetch'))?.status).toBe('missing')
+  expect(local.find(l => l.label.endsWith('verification-gate'))?.status).toBe('missing')
   const standard = buildLines(planFor('standard', modes), probes, cfg).filter(l => l.label.startsWith('ローカルLLM設定'))
   expect(standard.every(l => l.status === 'ok')).toBe(true)
   const unknown = buildLines(planFor('standard', llmModesOf(undefined, false)), probes, cfg).filter(l => l.label.startsWith('ローカルLLM設定'))
   expect(unknown.every(l => l.status === 'unknown')).toBe(true)
-  expect(render('local-llm', local)).toContain('[不足] ローカルLLM設定 ctxpack-fetch')
+  expect(render('local-llm', local)).toContain('[不足] ローカルLLM設定 verification-gate')
 })
 
 const ok = (stdout = '') => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })

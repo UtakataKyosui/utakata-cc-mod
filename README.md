@@ -24,7 +24,6 @@ Claude Modのフックを実行できるClaude Code環境が必要。
 | [gemini-decision](plugins/gemini-decision/README.md) | SubAgent の model と effort の判断を、Gemini API の決定モデルに無料枠の範囲で任せる。1 日と 1 分あたりのリクエスト数を数え、上限に近づくと呼び出しを止める。/gemini-decision で使用量を表示 |
 | [advanced-rust-cli](plugins/advanced-rust-cli/README.md) | Rustで実装された基礎的なコマンドの改善版のみを常に使用するように挙動を変更するMod |
 | [code-finder](plugins/code-finder/README.md) | fd と ripgrep でファイル名・コード内容を検索するツール (find_files / search_code) をモデルに提供する |
-| [ctxpack-fetch](plugins/ctxpack-fetch/README.md) | WebFetch を禁じ、ctxpack でノイズを除いた Web ページを取得するツール (fetch_page) を提供する |
 | [source-citation](plugins/source-citation/README.md) | 情報収集した内容を回答やファイルに書くとき、出典 (URL) の併記を必須にする |
 | [notion-knowledge](plugins/notion-knowledge/README.md) | Notion データベースをナレッジベースにし、ollama の tev1:4b の判断で、プロンプトに関係する知識の取得と新しい知識の自動記録を行う |
 | [execution-budget](plugins/execution-budget/README.md) | ゴール単位で SubAgent の起動数・同時実行数・再試行回数・経過時間に上限を設け、到達したら新しい起動を止めて進捗と残作業を保存する。使用量と診断ログも記録する |
@@ -55,7 +54,7 @@ Claude Modのフックを実行できるClaude Code環境が必要。
 - 委譲: goal-orchestratorで手順を渡し、System Oneでルーティングの判断元を選び、execution-budgetで起動を制限する。設定の移行は [agent-router](plugins/agent-router/README.md) を参照。
 - 状態管理: auto-compactで会話を圧縮し、task-checkpointで明示的に記録したタスク台帳を復元する。
 - 品質確認: verification-gateで検証を実行し、change-reviewで差分・受け入れ条件・検証結果を独立レビューする。AELを導入したリポジトリでは設計制約も検査する。テストで届かない性質はlean-specでLeanの定理として証明する。
-- 調査と知識: code-finder、ctxpack-fetch、source-citation、notion-knowledgeを使い、trust-boundaryで対象の送信と操作を検査する。
+- 調査と知識: code-finder、rustxng-mcp、source-citation、notion-knowledgeを使い、trust-boundaryで対象の送信と操作を検査する。
 - 並列実装: workspace-isolationで作業領域と統合を管理する。
 - 操作の安全: approval-guardで不可逆操作の宛先を確かめる。
 - 依頼の確認: clarify-fix-requestで修正内容を確かめてから編集させる。

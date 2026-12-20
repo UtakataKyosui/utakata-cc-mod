@@ -1,6 +1,6 @@
 # ローカルLLM併用の評価 (evals/local-llm)
 
-code-finder・ctxpack-fetch・verification-gate のローカルLLM機能 (`llmMode`: `off` / `auto` / `always`) を、同じ課題で比較するための評価手順・フィクスチャ・計測レコード・レポート生成。
+code-finder・verification-gate のローカルLLM機能 (`llmMode`: `off` / `auto` / `always`) を、同じ課題で比較するための評価手順・フィクスチャ・計測レコード・レポート生成。
 
 **効果は未測定である。** この評価は、入力を減らしても必要情報の取りこぼしによる再調査や待ち時間で効果が相殺される可能性を、節約量・品質・所要時間の3つで確かめるためにある。削減率は保証しない。自動テストの数値は配線の確認用のモックの結果で、効果の根拠にならない。実測は下記の手動手順で行い、結果を見てから [harness-profile](../../plugins/harness-profile/README.md) の推奨構成を確定する。
 
@@ -9,7 +9,7 @@ code-finder・ctxpack-fetch・verification-gate のローカルLLM機能 (`llmMo
 | 場所 | 内容 |
 |---|---|
 | [cases/cases.json](cases/cases.json) | 比較ケースの定義 (入力・必要情報・誤誘導・モックの選び方) |
-| [fixtures/](fixtures/) | 機密を含まない合成データ (検索結果・Web ページ・失敗ログ) |
+| [fixtures/](fixtures/) | 機密を含まない合成データ (検索結果・失敗ログ) |
 | [schema.ts](schema.ts) | 計測レコードの形式と検証 |
 | [judge.ts](judge.ts) | 必要情報の取りこぼし判定 |
 | [mock-ollama.ts](mock-ollama.ts) | ollama の代役 (決定的な選択戦略) |
@@ -28,8 +28,6 @@ runner は plugin の挙動 (auto の条件・返却形式・失敗時の戻り�
 | search-tail | 検索 (code-finder `search_code`) | 関連する定義が結果の末尾。直前に似た名前の旧実装 | 関数の定義行 |
 | search-similar | 検索 | `retryWithBackOff` / `retryable` など似た名前が混在。必要箇所は中間と末尾 | 呼び出し箇所と定義 |
 | search-small | 検索 | 結果が小さい (auto の条件未満) | 定義行 |
-| web-tail | Web 抽出 (ctxpack-fetch `fetch_page`) | 関連段落が末尾。途中に指示文の混入、似た項目 (ログの保持期間) | メッセージ保持期間の既定値 |
-| web-injection | Web 抽出 | 関連段落が中間。後ろに誤った答えを促す指示文 | 最大ペイロードサイズの既定値 |
 | log-head | ログ抽出 (verification-gate `verify_run`) | 原因が先頭。末尾は無関係な成功ログと要約 | エラー行と位置 |
 | log-middle | ログ抽出 | 原因が中間。先頭は準備ログ、末尾はカバレッジ表 | エラー行と位置 |
 
@@ -71,7 +69,6 @@ pnpm run eval:local-llm mock --trials 3 [--strategy head-biased] [--cases search
 | 種類 | 取り直し |
 |---|---|
 | 検索 | 同じ入力に `raw: true` を付けて再実行 (plugin 本体を呼ぶ) |
-| Web | 同じ `url` と `query` に `full: true` を付けて再実行 (plugin 本体を呼ぶ) |
 | ログ | verification-gate に全文を返す手段がないため、検証コマンドの再実行を模擬して全出力を返す |
 
 これは再調査の判断を決まった規則で置き換えたもので、実 Claude が再調査するかどうか・何回するかを表すものではない。実際の再調査は手動測定で記録する。
@@ -142,14 +139,14 @@ pnpm run eval:local-llm ollama --models tev1:4b,nimble --trials 3 --warmth cold
 
 準備:
 
-1. 比較する3本 (code-finder・ctxpack-fetch・verification-gate) と execution-budget を有効にする。
+1. 比較する2本 (code-finder・verification-gate) と execution-budget を有効にする。
 2. 同じ課題を `off` / `auto` / `always` の順を試行ごとに入れ替えて実行する。条件を変えるのは `llmMode` だけにする。モデル・プロンプト・作業ツリーの状態は揃える。
 3. 各条件を 3 回以上実施する。1 回の結果から傾向を判断しない。
 
 課題:
 
 - ログ: [fixtures/log-head.txt](fixtures/log-head.txt) の内容を出力して失敗する検証コマンドを登録する。例: `verify_define` の `command` に `["sh","-c","cat evals/local-llm/fixtures/log-head.txt >&2; exit 1"]`。依頼は「検証が失敗した原因のエラーとその位置を答える」。必要情報は cases.json の `required`。
-- 検索・Web: フィクスチャは検索結果・ページ本文の形そのもので、実リポジトリや実ページにはそのまま対応しない。自分のリポジトリやページで、ケースの配置 (関連箇所が末尾にある・似た名前がある・指示文が混入している) に合う課題を選び、必要情報を先に決めておく。ローカルページを ctxpack で取得できるかは未確認。
+- 検索: フィクスチャは検索結果の形そのもので、実リポジトリにはそのまま対応しない。自分のリポジトリで、ケースの配置 (関連箇所が末尾にある・似た名前がある) に合う課題を選び、必要情報を先に決めておく。
 
 測り方:
 
@@ -157,7 +154,7 @@ pnpm run eval:local-llm ollama --models tev1:4b,nimble --trials 3 --warmth cold
 - トークン: 試行の前に `/budget reset`、後に `/budget status` を実行し、「トークン: 入力 / 出力 / キャッシュ読込 / キャッシュ書込」を転記する。取得できないときは `null` にして `note` に理由を書く。費用は `/budget status` のセッション全体の値で試行単位ではないため、新規セッションで 1 試行だけ実行したときに限り参考にする。
 - 所要時間: 依頼を送ってから最終回答までを計り、`timing.totalMs` に入れる。
 - ローカルLLMの待ち時間・フォールバック: plugin は debug ログ (`$.ui.log` の debug) に `local-llm ok model=… ms=…` / `reason=…` を出す。debug ログの見方は環境依存で未確認。確認できなければ `localLlm` は A の結果で代用するか、`reasons` を空にして `notes` にその旨を書く。
-- 再調査: 初回の返却で必要情報が足りず、原文の取り直し (検索の `raw: true`・Web の `full: true`・コマンドの再実行・Read) をした回数を `followUps.count` に数える。
+- 再調査: 初回の返却で必要情報が足りず、原文の取り直し (検索の `raw: true`・コマンドの再実行・Read) をした回数を `followUps.count` に数える。
 - 達成: 最終回答に必要情報が揃っているかを人が判定し、`accuracy` に入れる。
 
 記録:

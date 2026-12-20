@@ -13,7 +13,7 @@ test('プロファイルは実在するプラグインだけを含み、段階�
 
 test('診断対象はプロファイルが使うプラグインから決まる', () => {
   expect(planFor('minimal')).toMatchObject({ cli: ['git'], ollama: false, notion: false })
-  expect(planFor('standard')).toMatchObject({ cli: ['git', 'fd', 'rg', 'ctxpack'], ollama: false, notion: false })
+  expect(planFor('standard')).toMatchObject({ cli: ['git', 'fd', 'rg', 'rustxng'], ollama: false, notion: false })
   expect(planFor('full')).toMatchObject({ ollama: true, notion: true })
   expect(planFor('full').cli).toEqual(expect.arrayContaining(['ntn', 'eza', 'bat']))
 })
@@ -76,7 +76,7 @@ test('/harness は不足を一覧にし、秘密値や認証出力を表示し�
   })
   const { text } = await $.command.run({ command: 'harness', args: 'full' })
   expect(text).toContain('[OK] CLI git')
-  expect(text).toContain('[不足] CLI ctxpack')
+  expect(text).toContain('[不足] CLI rustxng')
   expect(text).toContain('[不足] CLI bat')
   expect(text).toContain('[OK] ollama モデル tev1:4b')
   expect(text).toContain('[不足] ollama モデル nimble')
