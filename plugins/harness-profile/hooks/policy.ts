@@ -83,6 +83,9 @@ export const parseProfileArg = (args: string, fallback: ProfileName): ProfileNam
   return isProfileName(word) ? word : undefined
 }
 
+/** rustxng-mcp の runtime 設定。docker 方式では rustxng コマンドを使わず docker を使う。 */
+export type RustxngRuntime = 'cargo' | 'docker'
+
 export type LlmModeStatus = 'off' | 'auto' | 'always' | 'unknown'
 export type LlmModes = Record<string, LlmModeStatus>
 
@@ -94,22 +97,29 @@ export type Plan = {
   /** llmMode を持つ plugin と、その設定値。modes を渡さなければ unknown。 */
   llm: { name: string; mode: LlmModeStatus }[]
   expectLlm: boolean
+  /** CLI ごとの利用元プラグイン (表示用)。rustxng-mcp が docker 方式なら rustxng ではなく docker が入る。 */
+  cliUsers: Record<string, string>
 }
 
 /**
  * プロファイルで診断する対象。CLI は重複を除く。
  * ollama は、常に使う plugin があるか、llmMode が off 以外の plugin があるときだけ要る。
  */
-export const planFor = (profile: ProfileName, modes?: LlmModes): Plan => {
+export const planFor = (profile: ProfileName, modes?: LlmModes, rustxngRuntime: RustxngRuntime = 'cargo'): Plan => {
   const plugins = PROFILES[profile].plugins.map(n => PLUGINS.find(p => p.name === n)!)
+  const cliOf = (p: PluginSpec): readonly string[] =>
+    (p.needs.cli ?? []).map(c => (p.name === 'rustxng-mcp' && c === 'rustxng' && rustxngRuntime === 'docker' ? 'docker' : c))
+  const cliUsers: Record<string, string[]> = {}
+  for (const p of plugins) for (const c of cliOf(p)) (cliUsers[c] ??= []).push(p.name)
   const llm = plugins.filter(p => p.needs.llmMode === true).map(p => ({ name: p.name, mode: modes?.[p.name] ?? ('unknown' as LlmModeStatus) }))
   return {
     plugins,
-    cli: [...new Set(plugins.flatMap(p => p.needs.cli ?? []))],
+    cli: [...new Set(plugins.flatMap(cliOf))],
     ollama: plugins.some(p => p.needs.ollama === true) || llm.some(l => l.mode === 'auto' || l.mode === 'always'),
     notion: plugins.some(p => p.needs.notion === true),
     llm,
     expectLlm: PROFILES[profile].expectLlm === true,
+    cliUsers: Object.fromEntries(Object.entries(cliUsers).map(([k, v]) => [k, v.join(', ')])),
   }
 }
 
@@ -125,9 +135,6 @@ export type Probes = {
 }
 
 export type Line = { status: Status; label: string; note: string }
-
-const needers = (plan: Plan, pick: (n: Needs) => boolean): string =>
-  plan.plugins.filter(p => pick(p.needs)).map(p => p.name).join(', ')
 
 const ollamaUsers = (plan: Plan): string =>
   [
@@ -161,7 +168,7 @@ export const buildLines = (plan: Plan, probes: Probes, cfg: Config): Line[] => {
     })
   }
   for (const name of plan.cli) {
-    lines.push({ status: probes.cli[name] ?? 'unknown', label: `CLI ${name}`, note: `使うプラグイン: ${needers(plan, n => n.cli?.includes(name) === true)}` })
+    lines.push({ status: probes.cli[name] ?? 'unknown', label: `CLI ${name}`, note: `使うプラグイン: ${plan.cliUsers[name] ?? ''}` })
   }
   for (const l of plan.llm) lines.push(llmLine(l, plan.expectLlm))
   if (plan.ollama) {
@@ -220,6 +227,12 @@ export const llmModeOf = (pluginConfigs: unknown, name: string): LlmModeStatus =
   const v = optionsOf(pluginConfigs, name)?.llmMode
   const mode = typeof v === 'string' ? v.trim().toLowerCase() : undefined
   return mode === 'auto' || mode === 'always' ? mode : 'off'
+}
+
+/** rustxng-mcp の runtime。設定が無い・不正な値・settings を読めないときは既定の cargo。 */
+export const rustxngRuntimeOf = (pluginConfigs: unknown): RustxngRuntime => {
+  const v = optionsOf(pluginConfigs, 'rustxng-mcp')?.runtime
+  return typeof v === 'string' && v.trim().toLowerCase() === 'docker' ? 'docker' : 'cargo'
 }
 
 export const llmModesOf = (pluginConfigs: unknown | undefined, readable: boolean): LlmModes =>

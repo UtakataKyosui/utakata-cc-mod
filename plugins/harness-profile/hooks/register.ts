@@ -2,7 +2,7 @@ import { goalReport, doctor } from './goal-report'
 import type { Register } from 'claude-code'
 import {
   type Config, type Plan, type ProfileName, type Probes, type Status,
-  PROFILES, buildLines, databaseStatus, enabledStatus, hasModel, hostAllowedStatus, llmModesOf, modelNames, parseProfileArg, planFor, readConfig, render,
+  PROFILES, buildLines, databaseStatus, enabledStatus, hasModel, hostAllowedStatus, llmModesOf, modelNames, parseProfileArg, planFor, readConfig, render, rustxngRuntimeOf,
 } from './policy'
 
 const settle = async (work: Promise<Status>): Promise<Status> => work.catch(() => 'unknown')
@@ -37,7 +37,7 @@ const probeNotionAuth = ($: any, cfg: Config): Promise<Status> =>
 
 async function diagnose($: any, cfg: Config, profile: ProfileName): Promise<{ plan: Plan; probes: Probes }> {
   const settings = await $.settings.read().catch(() => undefined)
-  const plan = planFor(profile, llmModesOf(settings?.pluginConfigs, settings !== undefined))
+  const plan = planFor(profile, llmModesOf(settings?.pluginConfigs, settings !== undefined), rustxngRuntimeOf(settings?.pluginConfigs))
   const [cliEntries, ollama, notionAuth] = await Promise.all([
     Promise.all(plan.cli.map(async n => [n, await hasCli($, n)] as const)),
     plan.ollama ? probeOllama($, cfg) : Promise.resolve({ ollama: 'ok' as Status, models: {} }),

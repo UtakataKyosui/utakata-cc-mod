@@ -1,6 +1,6 @@
 import { test, expect, mock } from 'claude-code/testing'
 import {
-  PLUGINS, PROFILES, buildLines, databaseStatus, enabledStatus, hasModel, modelNames, parseProfileArg, planFor, readConfig,
+  PLUGINS, PROFILES, buildLines, databaseStatus, enabledStatus, hasModel, modelNames, parseProfileArg, planFor, readConfig, rustxngRuntimeOf,
 } from './policy'
 
 test('プロファイルは実在するプラグインだけを含み、段階的に広がる', () => {
@@ -114,4 +114,19 @@ test('引数なしは既定のプロファイル、未知の名前は案内だ�
 test('buildLines は診断していない項目を確認不可にする', () => {
   const lines = buildLines(planFor('minimal'), { cli: {}, ollama: 'ok', models: {}, notionAuth: 'ok', notionDatabase: 'ok', enabled: {} }, readConfig(undefined))
   expect(lines.every(l => l.status === 'unknown')).toBe(true)
+})
+
+test('rustxng-mcp の runtime が docker なら rustxng ではなく docker を診断する', async ($: any, on: any) => {
+  expect(rustxngRuntimeOf({ 'rustxng-mcp@m': { options: { runtime: 'docker' } } })).toBe('docker')
+  expect(rustxngRuntimeOf({ 'rustxng-mcp@m': { options: { runtime: 'cargo' } } })).toBe('cargo')
+  expect(rustxngRuntimeOf({ 'rustxng-mcp@m': { options: { runtime: 'x' } } })).toBe('cargo')
+  expect(rustxngRuntimeOf(undefined)).toBe('cargo')
+  const docker = planFor('standard', undefined, 'docker')
+  expect(docker.cli).toEqual(['git', 'fd', 'rg', 'docker'])
+  expect(docker.cliUsers.docker).toBe('rustxng-mcp')
+
+  setup(on, { cli: ['git', 'fd', 'rg', 'docker'], ollama: 'up', settings: { pluginConfigs: { 'rustxng-mcp@m': { options: { runtime: 'docker' } } } } })
+  const { text } = await $.command.run({ command: 'harness', args: 'standard' })
+  expect(text).toContain('[OK] CLI docker - 使うプラグイン: rustxng-mcp')
+  expect(text).not.toContain('CLI rustxng')
 })

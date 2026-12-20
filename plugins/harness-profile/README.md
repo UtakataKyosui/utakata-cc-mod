@@ -25,7 +25,7 @@
 結果は `[OK]` / `[不足]` / `[確認不可]` の一覧で出る。診断するのは次の項目。
 
 - プラグインの有効状態
-- 必要なCLI（git, fd, rg, rustxng, ntn, eza, bat, gh）の有無
+- 必要なCLI（git, fd, rg, rustxng, ntn, eza, bat, gh）の有無。rustxng-mcp の `runtime` が `docker` なら `rustxng` の代わりに `docker` を診断する（settings を読めないときは既定の `cargo` として `rustxng` を診断する）
 - ローカルLLM設定: `llmMode` を持つプラグイン (code-finder, verification-gate, change-review) ごとの設定値
 - ollamaへの接続と、必要なモデルの有無。常にollamaを使うプラグイン (subagent-router, notion-knowledge) があるか、`llmMode` が `off` 以外のプラグインがあるときだけ診断する
 - ollamaを使うときは、trust-boundary の `allowedHosts` に `ollamaUrl` のホストが含まれるか
