@@ -1,6 +1,6 @@
 ---
 description: RustXNG の Web UI / HTTP API サーバーをバックグラウンドで起動・停止・状態確認する
-argument-hint: "start|stop|status [cargo|docker] [--port N] [--bind ADDR] [--config FILE] [--image-tag TAG] [--idle-timeout SEC]"
+argument-hint: "start|stop|status [cargo|docker] [--port N] [--profile NAME] [--bind ADDR] [--config FILE] [--image-tag TAG] [--idle-timeout SEC]"
 ---
 
 RustXNG の Web UI / HTTP API サーバー (既定は http://127.0.0.1:29483。待ち受けアドレスはプラグイン設定の bind) を操作します。これは MCP とは別物です。MCP はプラグインが stdio で自動起動します。
@@ -9,6 +9,7 @@ RustXNG の Web UI / HTTP API サーバー (既定は http://127.0.0.1:29483。�
 
 そのほかの設定も同様に、引数があればそれを、なければプラグイン設定の値を `start` / `status` に渡します。展開されずに `${user_config.…}` のまま見えている値や空の値は、渡さずに省略してください (スクリプトが既定値に戻します)。
 
+- `--profile` (profile: `${user_config.profile}`、既定 `standard`。`start` で必ず渡す。`clean` を選んでいるのに省略すると外部の検索元が有効になってしまう)
 - `--bind` (bind: `${user_config.bind}`、既定 `127.0.0.1`)
 - `--config` (config: `${user_config.config}`、絶対パス。空なら省略)
 - `--image-tag` (image_tag: `${user_config.image_tag}`、既定 `latest`。docker 方式のイメージタグ)
@@ -17,7 +18,7 @@ RustXNG の Web UI / HTTP API サーバー (既定は http://127.0.0.1:29483。�
 次のコマンドを Bash で実行してください。
 
 ```
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/rustxng-ctl.sh" <start|stop|status> --runtime <cargo|docker> --port <port> [--bind <addr>] [--config <file>] [--image-tag <tag>] [--idle-timeout <sec>]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/rustxng-ctl.sh" <start|stop|status> --runtime <cargo|docker> --port <port> [--profile <name>] [--bind <addr>] [--config <file>] [--image-tag <tag>] [--idle-timeout <sec>]
 ```
 
 - `start` は、既に応答しているときは重複起動せず、未導入ならスクリプトが `/rustxng-setup` を案内して終了します。成功したら URL と `/readyz` の結果を報告してください。

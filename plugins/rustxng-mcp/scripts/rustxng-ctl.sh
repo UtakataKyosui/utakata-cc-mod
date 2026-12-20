@@ -153,7 +153,7 @@ cmd_start() {
   if [ "$RUNTIME" = cargo ]; then
     have rustxng || die "rustxng がありません。先に setup --runtime cargo を実行してください。" 127
     if [ -f "$PIDFILE" ] && pid_alive "$(cat "$PIDFILE" 2>/dev/null)"; then
-      echo "PID $(cat "$PIDFILE") が起動中ですが $URL は未応答です。ログ: $LOGFILE"
+      die "PID $(cat "$PIDFILE") が起動中ですが $URL は未応答です。PID とログを保つため新たには起動しません。ログ: $LOGFILE (止めるときは: stop --runtime cargo --port $PORT)" 1
     fi
     local args=(--bind "$BIND" --port "$PORT" --profile "$PROFILE")
     [ -n "$CONFIG" ] && args+=(--config "$CONFIG")
