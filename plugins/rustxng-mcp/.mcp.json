@@ -1,8 +1,12 @@
 {
   "mcpServers": {
     "rustxng": {
-      "command": "rustxng",
-      "args": ["mcp", "--profile", "${user_config.profile}"]
+      "command": "bash",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/rustxng-mcp.sh",
+        "${user_config.runtime}",
+        "${user_config.profile}"
+      ]
     }
   }
 }

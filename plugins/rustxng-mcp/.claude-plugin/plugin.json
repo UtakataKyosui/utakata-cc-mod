@@ -1,8 +1,8 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "rustxng-mcp",
-  "version": "0.1.0",
-  "description": "セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバー (rustxng mcp) を登録し、search / read_page / scrape_page / research を使えるようにする",
+  "version": "0.2.0",
+  "description": "セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバーを登録し (cargo または docker で実行)、導入と Web UI / HTTP サーバーの起動を /rustxng-setup・/rustxng-serve で行えるようにする",
   "author": {
     "name": "UtakataKyosui"
   },
@@ -10,6 +10,16 @@
   "license": "MIT",
   "icon": "./.claude-plugin/icon.png",
   "userConfig": {
+    "runtime": {
+      "type": "string",
+      "title": "RustXNG の実行方式",
+      "description": "cargo: cargo install した rustxng コマンドを使う / docker: ghcr.io/rustxng/rustxng のコンテナを使う。導入は /rustxng-setup で行う",
+      "default": "cargo",
+      "options": [
+        "cargo",
+        "docker"
+      ]
+    },
     "profile": {
       "type": "string",
       "title": "RustXNG のプロファイル",
@@ -20,6 +30,14 @@
         "clean",
         "full"
       ]
+    },
+    "port": {
+      "type": "number",
+      "title": "Web UI / HTTP サーバーのポート",
+      "description": "/rustxng-serve が 127.0.0.1 で待ち受けるポート。MCP (stdio) では使わない",
+      "default": 29483,
+      "min": 1024,
+      "max": 65535
     }
   },
   "network": {
@@ -60,7 +78,11 @@
       "*.wikisource.org",
       "*.wikiversity.org",
       "*.wikivoyage.org",
-      "*.wiktionary.org"
+      "*.wiktionary.org",
+      "ghcr.io",
+      "pkg-containers.githubusercontent.com",
+      "index.crates.io",
+      "static.crates.io"
     ]
   }
 }
