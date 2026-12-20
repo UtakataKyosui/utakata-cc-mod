@@ -48,7 +48,7 @@ rustxng --version
 | `clean` | ローカルクロール・Wikipedia ダンプのインデックスのみ | しない |
 | `full` | 利用規約が厳しいか未確認の HTML プロバイダ、`EXA_API_KEY` を設定した場合は課金される Exa Search も含む | する |
 
-- `full` は各プロバイダの利用規約を上書きしない。使ってよいソースだけを有効にする。
+- `full` は各プロバイダの利用規約を上書きしない。このプラグインは `--config` を渡さないため、`full` を選ぶと利用規約が未確認・制限付きのソースも含めて有効になる。ソースを選別するときは RustXNG の設定ファイルを `--config` で渡す必要があり、このプラグインの設定だけではできない。
 - `clean` でも、ページを明示的に取得する `read_page` / `scrape_page` は外部へ通信する。
 - 詳細は RustXNG の [docs/PROVIDERS.md](https://github.com/RustXNG/RustXNG/blob/main/docs/PROVIDERS.md) と [docs/CLEAN-PROFILE.md](https://github.com/RustXNG/RustXNG/blob/main/docs/CLEAN-PROFILE.md) を参照。
 - 設定ファイルを指定する `--config FILE` や環境変数 `RUSTXNG_PROFILE` は RustXNG 側の機能で、このプラグインは `--profile` だけを渡す。
