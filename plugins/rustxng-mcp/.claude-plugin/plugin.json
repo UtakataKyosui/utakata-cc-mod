@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "rustxng-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバーを登録し (cargo または docker で実行)、導入と Web UI / HTTP サーバーの起動を /rustxng-setup・/rustxng-serve で行えるようにする",
   "author": {
     "name": "UtakataKyosui"
@@ -38,6 +38,31 @@
       "default": 29483,
       "min": 1024,
       "max": 65535
+    },
+    "bind": {
+      "type": "string",
+      "title": "Web UI / HTTP サーバーの待ち受けアドレス",
+      "description": "/rustxng-serve が待ち受けるアドレス。既定は 127.0.0.1 (ループバック)。それ以外 (0.0.0.0 など) にすると同じネットワークの他の端末からも届くため、外部公開になることを理解したうえで選ぶ。MCP (stdio) では使わない",
+      "default": "127.0.0.1"
+    },
+    "config": {
+      "type": "string",
+      "title": "RustXNG の設定ファイル (絶対パス)",
+      "description": "RustXNG の設定ファイルの絶対パス。指定すると MCP (stdio) と /rustxng-serve の両方に --config として渡す。空なら渡さない。docker 方式では読み取り専用でマウントするため、設定ファイル内の相対パス (索引ディレクトリなど) は解決されない",
+      "default": ""
+    },
+    "image_tag": {
+      "type": "string",
+      "title": "docker イメージのタグ",
+      "description": "docker 方式で使う ghcr.io/rustxng/rustxng のタグ。既定は latest。MCP・/rustxng-setup の pull・/rustxng-serve のすべてに反映する。使える文字は英数字と _ . - (128 文字以内)",
+      "default": "latest"
+    },
+    "idle_timeout": {
+      "type": "number",
+      "title": "サーバーのアイドル終了までの秒数",
+      "description": "/rustxng-serve で起動したサーバーが、リクエストなしでこの秒数が経つと自動で終了する (環境変数 RUSTXNG_IDLE_TIMEOUT)。0 なら無効。MCP (stdio) には渡さない",
+      "default": 0,
+      "min": 0
     }
   },
   "network": {

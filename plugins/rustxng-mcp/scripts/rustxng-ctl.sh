@@ -2,31 +2,35 @@
 # RustXNG のセットアップとサーバー (Web UI / HTTP API) の起動・停止・状態確認。
 #
 # 使い方:
-#   rustxng-ctl.sh setup  [--runtime cargo|docker] [--force]
-#   rustxng-ctl.sh start  [--runtime cargo|docker] [--port N] [--profile NAME]
+#   rustxng-ctl.sh setup  [--runtime cargo|docker] [--image-tag TAG] [--force]
+#   rustxng-ctl.sh start  [--runtime cargo|docker] [--port N] [--bind ADDR] [--profile NAME]
+#                         [--config FILE] [--image-tag TAG] [--idle-timeout SEC]
 #   rustxng-ctl.sh stop   [--runtime cargo|docker] [--port N]
-#   rustxng-ctl.sh status [--runtime cargo|docker] [--port N]
+#   rustxng-ctl.sh status [--runtime cargo|docker] [--port N] [--bind ADDR] [--image-tag TAG]
 #
 # 方式 (--runtime、省略時は環境変数 CLAUDE_PLUGIN_OPTION_RUNTIME、それも無ければ cargo):
-#   cargo  cargo install rustxng --locked / rustxng --bind 127.0.0.1 --port 29483
-#   docker docker pull / docker run -p 127.0.0.1:PORT:29483 ... --bind 0.0.0.0 --port 29483
-#          (コンテナ内で 0.0.0.0 に bind するが、ホスト側の公開は 127.0.0.1 のみ)
-# 環境変数: RUSTXNG_IMAGE (既定 ghcr.io/rustxng/rustxng:latest)、RUSTXNG_STATE_DIR (PID とログの置き場)
+#   cargo  cargo install rustxng --locked / rustxng --bind ADDR --port PORT [--config FILE]
+#   docker docker pull / docker run -p ADDR:PORT:29483 ... --bind 0.0.0.0 --port 29483 [--config /config/settings.toml]
+#          (コンテナ内で 0.0.0.0 に bind するが、ホスト側の公開は ADDR のみ。config は :ro でマウント)
+# 既定値は CLAUDE_PLUGIN_OPTION_{RUNTIME,PORT,PROFILE,BIND,CONFIG,IMAGE_TAG,IDLE_TIMEOUT}。
+# 環境変数: RUSTXNG_IMAGE (イメージ全体の差し替え。既定 ghcr.io/rustxng/rustxng:TAG)、RUSTXNG_STATE_DIR (PID とログの置き場)
 set -u
 
-IMAGE="${RUSTXNG_IMAGE:-ghcr.io/rustxng/rustxng:latest}"
 STATE_DIR="${RUSTXNG_STATE_DIR:-${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/rustxng-mcp}}"
 CONTAINER_PORT=29483
-HOST=127.0.0.1
 
 die() { echo "rustxng-ctl: $1" >&2; exit "${2:-1}"; }
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 [ $# -ge 1 ] || usage 2
 CMD="$1"; shift
 RUNTIME="${CLAUDE_PLUGIN_OPTION_RUNTIME:-cargo}"
 PORT="${CLAUDE_PLUGIN_OPTION_PORT:-29483}"
 PROFILE="${CLAUDE_PLUGIN_OPTION_PROFILE:-standard}"
+BIND="${CLAUDE_PLUGIN_OPTION_BIND:-127.0.0.1}"
+CONFIG="${CLAUDE_PLUGIN_OPTION_CONFIG:-}"
+IMAGE_TAG="${CLAUDE_PLUGIN_OPTION_IMAGE_TAG:-latest}"
+IDLE_TIMEOUT="${CLAUDE_PLUGIN_OPTION_IDLE_TIMEOUT:-0}"
 FORCE=0
 
 while [ $# -gt 0 ]; do
@@ -34,6 +38,10 @@ while [ $# -gt 0 ]; do
     --runtime) [ $# -ge 2 ] || die "--runtime には値が要ります" 2; RUNTIME="$2"; shift 2 ;;
     --port)    [ $# -ge 2 ] || die "--port には値が要ります" 2; PORT="$2"; shift 2 ;;
     --profile) [ $# -ge 2 ] || die "--profile には値が要ります" 2; PROFILE="$2"; shift 2 ;;
+    --bind)    [ $# -ge 2 ] || die "--bind には値が要ります" 2; BIND="$2"; shift 2 ;;
+    --config)  [ $# -ge 2 ] || die "--config には値が要ります" 2; CONFIG="$2"; shift 2 ;;
+    --image-tag) [ $# -ge 2 ] || die "--image-tag には値が要ります" 2; IMAGE_TAG="$2"; shift 2 ;;
+    --idle-timeout) [ $# -ge 2 ] || die "--idle-timeout には値が要ります" 2; IDLE_TIMEOUT="$2"; shift 2 ;;
     --force)   FORCE=1; shift ;;
     -h|--help) usage 0 ;;
     *) die "不明な引数: $1" 2 ;;
@@ -44,16 +52,46 @@ done
 case "$RUNTIME" in cargo|docker) ;; *\$\{*) RUNTIME="${CLAUDE_PLUGIN_OPTION_RUNTIME:-cargo}" ;; esac
 case "$PORT" in *\$\{*) PORT=29483 ;; esac
 case "$PROFILE" in *\$\{*) PROFILE=standard ;; esac
+case "$BIND" in ''|*\$\{*) BIND=127.0.0.1 ;; esac
+case "$CONFIG" in *\$\{*) CONFIG="" ;; esac
+case "$IMAGE_TAG" in ''|*\$\{*) IMAGE_TAG=latest ;; esac
+case "$IDLE_TIMEOUT" in ''|*\$\{*) IDLE_TIMEOUT=0 ;; esac
 
 case "$RUNTIME" in cargo|docker) ;; *) die "runtime は cargo か docker を指定してください (受け取った値: $RUNTIME)" 2 ;; esac
 case "$PORT" in ''|*[!0-9]*) die "port は数値で指定してください (受け取った値: $PORT)" 2 ;; esac
 { [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ]; } || die "port は 1〜65535 で指定してください (受け取った値: $PORT)" 2
 case "$PROFILE" in standard|clean|full) ;; *) die "profile は standard / clean / full のいずれかです (受け取った値: $PROFILE)" 2 ;; esac
+case "$IMAGE_TAG" in *[!A-Za-z0-9_.-]*) die "image tag に使えない文字があります (使えるのは A-Za-z0-9_.- のみ): $IMAGE_TAG" 2 ;; esac
+[ "${#IMAGE_TAG}" -le 128 ] || die "image tag は 128 文字以内にしてください" 2
+case "$IDLE_TIMEOUT" in *[!0-9]*) die "idle timeout は 0 以上の整数 (秒) で指定してください (受け取った値: $IDLE_TIMEOUT)" 2 ;; esac
+if [ -n "$CONFIG" ]; then
+  case "$CONFIG" in /*) ;; *) die "config は絶対パスで指定してください (受け取った値: $CONFIG)" 2 ;; esac
+  [ -f "$CONFIG" ] || die "config のファイルがありません: $CONFIG" 2
+fi
+
+# bind: 角括弧付きの IPv6 は外す。使える文字は英数字と . : _ - のみ。
+BIND="${BIND#[}"; BIND="${BIND%]}"
+case "$BIND" in ''|*[!A-Za-z0-9.:_-]*) die "bind に使えない値です (IPv4 / IPv6 / ホスト名を指定してください): $BIND" 2 ;; esac
+IMAGE="${RUSTXNG_IMAGE:-ghcr.io/rustxng/rustxng:$IMAGE_TAG}"
+
+is_loopback() {
+  case "$1" in 127.*|::1|localhost) return 0 ;; *) return 1 ;; esac
+}
+# docker -p と URL では IPv6 を [ ] で囲む。URL の確認先は、全アドレス待ち受け (0.0.0.0 / ::) ならループバックにする。
+case "$BIND" in
+  *:*) BIND_BRACKET="[$BIND]" ;;
+  *)   BIND_BRACKET="$BIND" ;;
+esac
+case "$BIND" in
+  0.0.0.0) CHECK_HOST=127.0.0.1 ;;
+  ::|0:0:0:0:0:0:0:0) CHECK_HOST="[::1]" ;;
+  *) CHECK_HOST="$BIND_BRACKET" ;;
+esac
 
 PIDFILE="$STATE_DIR/rustxng-$PORT.pid"
 LOGFILE="$STATE_DIR/rustxng-$PORT.log"
 NAME="rustxng-mcp-$PORT"
-URL="http://$HOST:$PORT"
+URL="http://$CHECK_HOST:$PORT"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -105,6 +143,9 @@ wait_ready() {
 
 cmd_start() {
   mkdir -p "$STATE_DIR" || die "状態ディレクトリを作れません: $STATE_DIR"
+  if ! is_loopback "$BIND"; then
+    echo "警告: bind=$BIND はループバック (127.0.0.1 / ::1 / localhost) ではありません。同じネットワークの他の端末からも Web UI / HTTP API に届きます。認証は付いていないので、公開してよい環境か確認してください。" >&2
+  fi
   if [ "$(http_code /healthz)" = "200" ]; then
     echo "$URL は既に応答しています。重複起動はしません (停止は: stop --runtime $RUNTIME --port $PORT)。"
     return 0
@@ -114,8 +155,10 @@ cmd_start() {
     if [ -f "$PIDFILE" ] && pid_alive "$(cat "$PIDFILE" 2>/dev/null)"; then
       echo "PID $(cat "$PIDFILE") が起動中ですが $URL は未応答です。ログ: $LOGFILE"
     fi
-    echo "+ rustxng --bind $HOST --port $PORT --profile $PROFILE"
-    nohup rustxng --bind "$HOST" --port "$PORT" --profile "$PROFILE" >"$LOGFILE" 2>&1 </dev/null &
+    local args=(--bind "$BIND" --port "$PORT" --profile "$PROFILE")
+    [ -n "$CONFIG" ] && args+=(--config "$CONFIG")
+    echo "+ RUSTXNG_IDLE_TIMEOUT=$IDLE_TIMEOUT rustxng ${args[*]}"
+    RUSTXNG_IDLE_TIMEOUT="$IDLE_TIMEOUT" nohup rustxng "${args[@]}" >"$LOGFILE" 2>&1 </dev/null &
     echo $! >"$PIDFILE"
   else
     have docker || die "docker がありません。先に setup --runtime docker を実行してください。" 127
@@ -124,10 +167,15 @@ cmd_start() {
       docker_running && die "コンテナ $NAME は起動中ですが $URL は未応答です。docker logs $NAME を確認してください。" 1
       docker rm "$NAME" >/dev/null 2>&1 || true
     fi
-    echo "+ docker run -d --rm --name $NAME -p $HOST:$PORT:$CONTAINER_PORT $IMAGE --bind 0.0.0.0 --port $CONTAINER_PORT --profile $PROFILE"
-    # ホスト側は 127.0.0.1 にだけ公開する。コンテナ内の 0.0.0.0 は docker のポート転送に必要。
-    docker run -d --rm --name "$NAME" -p "$HOST:$PORT:$CONTAINER_PORT" "$IMAGE" \
-      --bind 0.0.0.0 --port "$CONTAINER_PORT" --profile "$PROFILE" >/dev/null || die "docker run に失敗しました" 1
+    # ホスト側は BIND にだけ公開する。コンテナ内の 0.0.0.0 は docker のポート転送に必要。
+    local dargs=(-d --rm --name "$NAME" -p "$BIND_BRACKET:$PORT:$CONTAINER_PORT" -e "RUSTXNG_IDLE_TIMEOUT=$IDLE_TIMEOUT")
+    local sargs=(--bind 0.0.0.0 --port "$CONTAINER_PORT" --profile "$PROFILE")
+    if [ -n "$CONFIG" ]; then
+      dargs+=(-v "$CONFIG:/config/settings.toml:ro")
+      sargs+=(--config /config/settings.toml)
+    fi
+    echo "+ docker run ${dargs[*]} $IMAGE ${sargs[*]}"
+    docker run "${dargs[@]}" "$IMAGE" "${sargs[@]}" >/dev/null || die "docker run に失敗しました" 1
   fi
   if wait_ready; then
     echo "起動しました: $URL (healthz 200 / readyz $(http_code /readyz))"
@@ -161,7 +209,7 @@ cmd_stop() {
 }
 
 cmd_status() {
-  echo "runtime=$RUNTIME port=$PORT url=$URL"
+  echo "runtime=$RUNTIME bind=$BIND port=$PORT url=$URL"
   if [ "$RUNTIME" = cargo ]; then
     if have rustxng; then echo "インストール: 済 ($(command -v rustxng), $(rustxng --version 2>&1 | head -n 1))"; else echo "インストール: 未 (cargo: $(have cargo && echo あり || echo なし))"; fi
     local pid=""
