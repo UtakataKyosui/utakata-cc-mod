@@ -53,6 +53,13 @@ rustxng --version
 - 詳細は RustXNG の [docs/PROVIDERS.md](https://github.com/RustXNG/RustXNG/blob/main/docs/PROVIDERS.md) と [docs/CLEAN-PROFILE.md](https://github.com/RustXNG/RustXNG/blob/main/docs/CLEAN-PROFILE.md) を参照。
 - 設定ファイルを指定する `--config FILE` や環境変数 `RUSTXNG_PROFILE` は RustXNG 側の機能で、このプラグインは `--profile` だけを渡す。
 
+## 通信先 (`network.hosts`)
+
+`plugin.json` の `network.hosts` に、`standard` プロファイルで有効な検索ソースの接続先を列挙している。根拠は RustXNG の [docs/providers.csv](https://github.com/RustXNG/RustXNG/blob/main/docs/providers.csv) (同梱設定の全エントリの台帳) で、`enabled_in_config` が true のエントリの取得先 URL から拾った。Wikipedia 系は言語ごとのサブドメインに接続するため `*.wikipedia.org` のようにワイルドカードで書いている。`query.wikidata.org` は RustXNG の docs/PROVIDERS.md (2026-11-04 の変更) にある、公式サイト補完の Wikidata Query Service。
+
+- `network.hosts` は宣言であり、Claude Code はこれでホストを許可も遮断もしない。`claude plugin validate` が一覧表示するためのもの。書式は `sandbox.network.allowedDomains` に従う (ワイルドカードは `*.example.com` 形式のみ)。
+- 宣言していない通信先がある。`read_page` / `scrape_page` は `search` が返した任意の URL を取得するため、取得先はあらかじめ列挙できず、ホストの許可リストでは表せない。`full` プロファイルのソース (Yahoo! JAPAN、NAVER、Exa など) と、`[fetch] provider = "deepseek"` を選んだ場合の DeepSeek も宣言に含めていない。ネットワークを制限する環境では、これらの接続先を利用者側で別に許可する。
+
 ## 制約
 
 - `rustxng` 本体は別途インストールが必要で、このプラグインは同梱しない。この README の記述は RustXNG v1.1.0 の README と docs/CLI.md (`rustxng mcp [--profile NAME] [--config FILE]`) に基づく。実機での起動確認はしていない。

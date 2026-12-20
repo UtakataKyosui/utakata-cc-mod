@@ -3,16 +3,64 @@
   "name": "rustxng-mcp",
   "version": "0.1.0",
   "description": "セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバー (rustxng mcp) を登録し、search / read_page / scrape_page / research を使えるようにする",
-  "author": { "name": "UtakataKyosui" },
+  "author": {
+    "name": "UtakataKyosui"
+  },
   "repository": "https://github.com/UtakataKyosui/utakata-cc-mod",
   "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
   "userConfig": {
     "profile": {
       "type": "string",
       "title": "RustXNG のプロファイル",
       "description": "検索ソースの組み合わせ。standard: 鍵不要の外部検索 + ローカルインデックス / clean: ローカルインデックスのみで外部検索なし / full: 利用規約が厳しい可能性のあるプロバイダも含む。full は提供元の利用規約を確認したうえで選ぶ",
       "default": "standard",
-      "options": ["standard", "clean", "full"]
+      "options": [
+        "standard",
+        "clean",
+        "full"
+      ]
     }
+  },
+  "network": {
+    "hosts": [
+      "api.artic.edu",
+      "api.crossref.org",
+      "api.dailymotion.com",
+      "api.github.com",
+      "api.iconify.design",
+      "api.mixcloud.com",
+      "api.mwmbl.org",
+      "api.open-meteo.com",
+      "api.openverse.org",
+      "api.semanticscholar.org",
+      "api.stackexchange.com",
+      "commons.wikimedia.org",
+      "crates.io",
+      "developer.mozilla.org",
+      "export.arxiv.org",
+      "hex.pm",
+      "hn.algolia.com",
+      "laws.e-gov.go.jp",
+      "nominatim.openstreetmap.org",
+      "packagist.org",
+      "photon.komoot.io",
+      "query.wikidata.org",
+      "registry.npmjs.org",
+      "repology.org",
+      "rubygems.org",
+      "species.wikimedia.org",
+      "wiby.me",
+      "www.ebi.ac.uk",
+      "www.wikidata.org",
+      "*.wikipedia.org",
+      "*.wikibooks.org",
+      "*.wikinews.org",
+      "*.wikiquote.org",
+      "*.wikisource.org",
+      "*.wikiversity.org",
+      "*.wikivoyage.org",
+      "*.wiktionary.org"
+    ]
   }
 }
