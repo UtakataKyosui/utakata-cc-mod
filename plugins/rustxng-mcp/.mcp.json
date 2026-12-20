@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rustxng": {
+      "command": "rustxng",
+      "args": ["mcp", "--profile", "${user_config.profile}"]
+    }
+  }
+}

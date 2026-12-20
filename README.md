@@ -43,6 +43,7 @@ Claude Modのフックを実行できるClaude Code環境が必要。
 | [session-guard](plugins/session-guard/README.md) | 同じ作業ディレクトリで動く別の Claude Code セッションを検出し、git worktree や jj workspace への移行を促す |
 | [act-now-guard](plugins/act-now-guard/README.md) | 計画フェーズの要らない依頼で EnterPlanMode や Plan エージェントに入ろうとしたら止め、すぐ実装に着手させる（判定は LocalJev） |
 | [agent-router](plugins/agent-router/README.md) | サブエージェントと Workflow の agent() の依頼を LocalJev でロールに分類し、roles.json に従って model と effort を切り替える |
+| [rustxng-mcp](plugins/rustxng-mcp/README.md) | セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバー (rustxng mcp) を登録し、search / read_page / scrape_page / research を提供する |
 | [repo-storage-manager](plugins/repo-storage-manager/README.md) | ローカルのGitリポジトリの容量・最終コミット・保全リスク・生成物候補を解析し、計画 (Dry Run) を作り、利用者の明示承認があるときだけ整理・退避する。解析は読み取り専用。/repo-storage で実行 |
 | [lean-spec](plugins/lean-spec/README.md) | 機能が何をできるべきかを Lean 4 の定理として書かせ、sorry・標準外の公理なしの証明、壊した実装の検出、対象コードとの同期を記録する。/lean-spec で状態を表示 |
 | [clarify-fix-request](plugins/clarify-fix-request/README.md) | 修正依頼を受けたら、何をどう直すかが決まるまでファイルの編集を止め、曖昧な点を AskUserQuestion で聞き返させる。完了報告では確認した解釈と変更前→変更後を示させる |

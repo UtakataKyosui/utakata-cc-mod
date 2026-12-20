@@ -178,6 +178,12 @@
       "source": "./plugins/clarify-fix-request",
       "description": "修正依頼を受けたら、何をどう直すかが決まるまでファイルの編集を止め、曖昧な点を AskUserQuestion で聞き返させる",
       "category": "品質と検証"
+    },
+    {
+      "name": "rustxng-mcp",
+      "source": "./plugins/rustxng-mcp",
+      "description": "セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバー (rustxng mcp) を登録し、search / read_page / scrape_page / research を使えるようにする",
+      "category": "調査と知識"
     }
   ]
 }

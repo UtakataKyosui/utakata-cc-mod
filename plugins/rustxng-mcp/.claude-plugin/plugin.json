@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "rustxng-mcp",
+  "version": "0.1.0",
+  "description": "セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバー (rustxng mcp) を登録し、search / read_page / scrape_page / research を使えるようにする",
+  "author": { "name": "UtakataKyosui" },
+  "repository": "https://github.com/UtakataKyosui/utakata-cc-mod",
+  "license": "MIT",
+  "userConfig": {
+    "profile": {
+      "type": "string",
+      "title": "RustXNG のプロファイル",
+      "description": "検索ソースの組み合わせ。standard: 鍵不要の外部検索 + ローカルインデックス / clean: ローカルインデックスのみで外部検索なし / full: 利用規約が厳しい可能性のあるプロバイダも含む。full は提供元の利用規約を確認したうえで選ぶ",
+      "default": "standard",
+      "options": ["standard", "clean", "full"]
+    }
+  }
+}
