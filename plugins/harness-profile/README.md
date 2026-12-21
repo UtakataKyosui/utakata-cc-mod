@@ -7,7 +7,7 @@
 | プロファイル | 含まれるプラグイン |
 |---|---|
 | minimal | source-citation, verification-gate, task-checkpoint |
-| standard | minimal に execution-budget, trust-boundary, goal-orchestrator, change-review, workspace-isolation, auto-compact, code-finder, ctxpack-fetch を加える |
+| standard | minimal に execution-budget, trust-boundary, goal-orchestrator, change-review, workspace-isolation, auto-compact, code-finder, rustxng-mcp を加える |
 | full | standard に subagent-router, notion-knowledge, advanced-rust-cli, stack-pr を加えた全15本 |
 | local-llm | standard と同じプラグインで、ローカルLLMの併用 (`llmMode: auto`) を前提に診断する暫定構成。効果は未測定 ([詳細](#local-llm-プロファイル-暫定未測定)) |
 
@@ -25,8 +25,8 @@
 結果は `[OK]` / `[不足]` / `[確認不可]` の一覧で出る。診断するのは次の項目。
 
 - プラグインの有効状態
-- 必要なCLI（git, fd, rg, ctxpack, ntn, eza, bat, gh）の有無
-- ローカルLLM設定: `llmMode` を持つプラグイン (code-finder, ctxpack-fetch, verification-gate, change-review) ごとの設定値
+- 必要なCLI（git, fd, rg, rustxng, ntn, eza, bat, gh）の有無。rustxng-mcp の `runtime` が `docker` なら `rustxng` の代わりに `docker` を診断する（settings を読めないときは既定の `cargo` として `rustxng` を診断する）
+- ローカルLLM設定: `llmMode` を持つプラグイン (code-finder, verification-gate, change-review) ごとの設定値
 - ollamaへの接続と、必要なモデルの有無。常にollamaを使うプラグイン (subagent-router, notion-knowledge) があるか、`llmMode` が `off` 以外のプラグインがあるときだけ診断する
 - ollamaを使うときは、trust-boundary の `allowedHosts` に `ollamaUrl` のホストが含まれるか
 - `ntn whoami` によるNotion認証と、notion-knowledge の databaseId が設定されているか
@@ -57,7 +57,6 @@
 | プラグイン | 推奨 `llmMode` | `auto` で使われる条件 |
 |---|---|---|
 | code-finder | `auto` | `search_code` に `purpose` があり、結果が30行以上または3000文字以上 |
-| ctxpack-fetch | `auto` | `fetch_page` に `query` があり、取得本文が4000文字を超える |
 | verification-gate | `auto` | 失敗ログが `outputTailChars` (既定2000文字) を超える |
 | change-review | `auto` | 省略できない規模の変更 (`skipMaxFiles` / `skipMaxLines` 超) の一次点検 (`precheck_diff`) |
 | subagent-router | 変更なし | `llmMode` を持たず、従来どおり常にollamaを使う |
@@ -96,11 +95,11 @@ pnpm run test:integration
 
 検証する組み合わせは次の3つ。
 
-- ctxpack-fetch と source-citation
+- rustxng-mcp と source-citation
 - goal-orchestrator と subagent-router
 - auto-compact と notion-knowledge
 
-あわせて、hookの順序、`prompt.compose` のセクション追加、拒否、タイムアウト、依存先（ollama・ntn・ctxpack）の停止が他のプラグインへ及ぼす影響を確認する。統合テストは実エンジンではなく模擬エンジン上で動く。実エンジンの連鎖規則は [engine.test.ts](hooks/engine.test.ts) で照合している。
+あわせて、hookの順序、`prompt.compose` のセクション追加、拒否、タイムアウト、依存先（ollama・ntn・rustxng）の停止が他のプラグインへ及ぼす影響を確認する。統合テストは実エンジンではなく模擬エンジン上で動く。実エンジンの連鎖規則は [engine.test.ts](hooks/engine.test.ts) で照合している。
 
 ## 確認した環境
 

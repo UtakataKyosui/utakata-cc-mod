@@ -1,7 +1,6 @@
 import type { World } from './harness'
 
 export const SC = { name: 'source-citation', dir: 'source-citation/hooks/register.ts' }
-export const CTX = { name: 'ctxpack-fetch', dir: 'ctxpack-fetch/hooks/register.ts' }
 export const GOAL = { name: 'goal-orchestrator', dir: 'goal-orchestrator/hooks/register.tsx' }
 export const ROUTER = { name: 'subagent-router', dir: 'subagent-router/hooks/register.ts' }
 export const COMPACT = { name: 'auto-compact', dir: 'auto-compact/hooks/register.ts' }

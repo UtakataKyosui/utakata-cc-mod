@@ -6,7 +6,6 @@ import type { Kind } from './schema'
 export const ROOT = import.meta.dir
 
 export type SearchInput = { pattern: string; path?: string; purpose: string }
-export type WebInput = { url: string; query: string }
 export type LogInput = { id: string; description: string; command: string[] }
 
 export type EvalCase = {
@@ -14,7 +13,7 @@ export type EvalCase = {
   kind: Kind
   title: string
   fixture: string
-  input: SearchInput | WebInput | LogInput
+  input: SearchInput | LogInput
   required: Required[]
   distractors: string[]
   oracle: string[]

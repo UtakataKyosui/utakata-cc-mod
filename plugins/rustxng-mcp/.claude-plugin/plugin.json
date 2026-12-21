@@ -1,0 +1,113 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "rustxng-mcp",
+  "version": "0.3.0",
+  "description": "セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバーを登録し (cargo または docker で実行)、導入と Web UI / HTTP サーバーの起動を /rustxng-setup・/rustxng-serve で行えるようにする",
+  "author": {
+    "name": "UtakataKyosui"
+  },
+  "repository": "https://github.com/UtakataKyosui/utakata-cc-mod",
+  "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "userConfig": {
+    "runtime": {
+      "type": "string",
+      "title": "RustXNG の実行方式",
+      "description": "cargo: cargo install した rustxng コマンドを使う / docker: ghcr.io/rustxng/rustxng のコンテナを使う。導入は /rustxng-setup で行う",
+      "default": "cargo",
+      "options": [
+        "cargo",
+        "docker"
+      ]
+    },
+    "profile": {
+      "type": "string",
+      "title": "RustXNG のプロファイル",
+      "description": "検索ソースの組み合わせ。standard: 鍵不要の外部検索 + ローカルインデックス / clean: ローカルインデックスのみで外部検索なし / full: 利用規約が厳しい可能性のあるプロバイダも含む。full は提供元の利用規約を確認したうえで選ぶ",
+      "default": "standard",
+      "options": [
+        "standard",
+        "clean",
+        "full"
+      ]
+    },
+    "port": {
+      "type": "number",
+      "title": "Web UI / HTTP サーバーのポート",
+      "description": "/rustxng-serve が 127.0.0.1 で待ち受けるポート。MCP (stdio) では使わない",
+      "default": 29483,
+      "min": 1024,
+      "max": 65535
+    },
+    "bind": {
+      "type": "string",
+      "title": "Web UI / HTTP サーバーの待ち受けアドレス",
+      "description": "/rustxng-serve が待ち受けるアドレス。既定は 127.0.0.1 (ループバック)。それ以外 (0.0.0.0 など) にすると同じネットワークの他の端末からも届くため、外部公開になることを理解したうえで選ぶ。MCP (stdio) では使わない",
+      "default": "127.0.0.1"
+    },
+    "config": {
+      "type": "string",
+      "title": "RustXNG の設定ファイル (絶対パス)",
+      "description": "RustXNG の設定ファイルの絶対パス。指定すると MCP (stdio) と /rustxng-serve の両方に --config として渡す。空なら渡さない。docker 方式では読み取り専用でマウントするため、設定ファイル内の相対パス (索引ディレクトリなど) は解決されない",
+      "default": ""
+    },
+    "image_tag": {
+      "type": "string",
+      "title": "docker イメージのタグ",
+      "description": "docker 方式で使う ghcr.io/rustxng/rustxng のタグ。既定は latest。MCP・/rustxng-setup の pull・/rustxng-serve のすべてに反映する。使える文字は英数字と _ . - (128 文字以内)",
+      "default": "latest"
+    },
+    "idle_timeout": {
+      "type": "number",
+      "title": "サーバーのアイドル終了までの秒数",
+      "description": "/rustxng-serve で起動したサーバーが、リクエストなしでこの秒数が経つと自動で終了する (環境変数 RUSTXNG_IDLE_TIMEOUT)。0 なら無効。MCP (stdio) には渡さない",
+      "default": 0,
+      "min": 0
+    }
+  },
+  "network": {
+    "hosts": [
+      "api.artic.edu",
+      "api.crossref.org",
+      "api.dailymotion.com",
+      "api.github.com",
+      "api.iconify.design",
+      "api.mixcloud.com",
+      "api.mwmbl.org",
+      "api.open-meteo.com",
+      "api.openverse.org",
+      "api.semanticscholar.org",
+      "api.stackexchange.com",
+      "commons.wikimedia.org",
+      "crates.io",
+      "developer.mozilla.org",
+      "export.arxiv.org",
+      "hex.pm",
+      "hn.algolia.com",
+      "laws.e-gov.go.jp",
+      "nominatim.openstreetmap.org",
+      "packagist.org",
+      "photon.komoot.io",
+      "query.wikidata.org",
+      "registry.npmjs.org",
+      "repology.org",
+      "rubygems.org",
+      "species.wikimedia.org",
+      "wiby.me",
+      "www.ebi.ac.uk",
+      "www.wikidata.org",
+      "*.wikipedia.org",
+      "*.wikibooks.org",
+      "*.wikinews.org",
+      "*.wikiquote.org",
+      "*.wikisource.org",
+      "*.wikiversity.org",
+      "*.wikivoyage.org",
+      "*.wiktionary.org",
+      "ghcr.io",
+      "pkg-containers.githubusercontent.com",
+      "index.crates.io",
+      "static.crates.io"
+    ]
+  }
+}

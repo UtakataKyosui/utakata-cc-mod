@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync 
 import { join, resolve } from 'node:path'
 
 /** 同梱先の plugin。後続の plugin はここへ足す。 */
-export const TARGETS = ['subagent-router', 'code-finder', 'ctxpack-fetch', 'verification-gate', 'change-review']
+export const TARGETS = ['subagent-router', 'code-finder', 'verification-gate', 'change-review']
 
 const ROOT = resolve(import.meta.dir, '..')
 const SOURCE = join(ROOT, 'shared/local-llm')

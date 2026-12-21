@@ -60,12 +60,6 @@
       "category": "調査と知識"
     },
     {
-      "name": "ctxpack-fetch",
-      "source": "./plugins/ctxpack-fetch",
-      "description": "WebFetch を禁じ、ctxpack でノイズを除いた Web ページを取得するツール (fetch_page) を提供する",
-      "category": "調査と知識"
-    },
-    {
       "name": "source-citation",
       "source": "./plugins/source-citation",
       "description": "情報収集した内容を回答やファイルに書くとき、出典 (URL) の併記を必須にする",
@@ -178,6 +172,12 @@
       "source": "./plugins/clarify-fix-request",
       "description": "修正依頼を受けたら、何をどう直すかが決まるまでファイルの編集を止め、曖昧な点を AskUserQuestion で聞き返させる",
       "category": "品質と検証"
+    },
+    {
+      "name": "rustxng-mcp",
+      "source": "./plugins/rustxng-mcp",
+      "description": "セルフホスト型メタ検索・Web 抽出サーバー RustXNG の MCP サーバー (rustxng mcp) を登録し、search / read_page / scrape_page / research を使えるようにする",
+      "category": "調査と知識"
     }
   ]
 }

@@ -4,7 +4,10 @@ import { denyText, guidance, hasResearchInHistory, hasSource, isDocPath, isResea
 test('調査ツールの判定', () => {
   expect(isResearchTool('WebFetch')).toBe(true)
   expect(isResearchTool('WebSearch')).toBe(true)
-  expect(isResearchTool('mcp__ctxpack-fetch__fetch_page')).toBe(true)
+  expect(isResearchTool('mcp__plugin_rustxng-mcp_rustxng__search')).toBe(true)
+  expect(isResearchTool('mcp__plugin_rustxng-mcp_rustxng__read_page')).toBe(true)
+  expect(isResearchTool('mcp__plugin_rustxng-mcp_rustxng__scrape_page')).toBe(true)
+  expect(isResearchTool('mcp__plugin_rustxng-mcp_rustxng__research')).toBe(true)
   expect(isResearchTool('mcp__claude-in-chrome__navigate')).toBe(true)
   expect(isResearchTool('Read')).toBe(false)
   expect(isResearchTool('Write')).toBe(false)
@@ -42,7 +45,7 @@ test('調査後は出典のない文書の書き込みを拒否する', async ($
 
 test('履歴に調査ツールの tool_use があれば調査済みと判定する', () => {
   const use = (name: string) => ({ role: 'assistant', content: [{ type: 'tool_use', name }] })
-  expect(hasResearchInHistory([use('mcp__ctxpack-fetch__fetch_page')])).toBe(true)
+  expect(hasResearchInHistory([use('mcp__plugin_rustxng-mcp_rustxng__read_page')])).toBe(true)
   expect(hasResearchInHistory([use('Read'), use('WebSearch')])).toBe(true)
   expect(hasResearchInHistory([use('Read')])).toBe(false)
   expect(hasResearchInHistory([{ role: 'user', content: [{ type: 'tool_use', name: 'WebSearch' }] }])).toBe(false)

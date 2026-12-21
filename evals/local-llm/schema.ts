@@ -4,7 +4,7 @@ export const SCHEMA_VERSION = 1
 export const CONDITIONS = ['off', 'auto', 'always'] as const
 export type Condition = (typeof CONDITIONS)[number]
 
-export const KINDS = ['search', 'web', 'log'] as const
+export const KINDS = ['search', 'log'] as const
 export type Kind = (typeof KINDS)[number]
 
 /**
